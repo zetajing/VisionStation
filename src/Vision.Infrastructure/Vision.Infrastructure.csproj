@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <InduLinkDir Condition="'$(InduLinkDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\total\InduLink\bin\Release\net8.0</InduLinkDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Vision.Core/Vision.Core.csproj" />
+    <ProjectReference Include="../Vision.Algorithms/Vision.Algorithms.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+    <PackageReference Include="S7netplus" Version="0.20.0" />
+    <PackageReference Include="NModbus" Version="3.0.83" />
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <Reference Include="InduLink.Abstractions" HintPath="$(InduLinkDir)\InduLink.Abstractions.dll" Private="true" />
+    <Reference Include="InduLink.Runtime" HintPath="$(InduLinkDir)\InduLink.Runtime.dll" Private="true" />
+    <Reference Include="InduLink.Protocols.Common" HintPath="$(InduLinkDir)\InduLink.Protocols.Common.dll" Private="true" />
+    <Reference Include="InduLink.Protocols.S7" HintPath="$(InduLinkDir)\InduLink.Protocols.S7.dll" Private="true" />
+    <Reference Include="InduLink.Protocols.Modbus" HintPath="$(InduLinkDir)\InduLink.Protocols.Modbus.dll" Private="true" />
+    <Reference Include="InduLink.Transport" HintPath="$(InduLinkDir)\InduLink.Transport.dll" Private="true" />
+  </ItemGroup>
+  <Target Name="CheckInduLink" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(InduLinkDir)\InduLink.Transport.dll')"
+      Text="未找到 total 的 Release DLL。请构建 total 或设置 -p:InduLinkDir=...。" />
+  </Target>
+</Project>

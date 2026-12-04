@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <VisionFramework Condition="'$(VisionFramework)' == ''">net8.0</VisionFramework>
+    <TargetFramework>$(VisionFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>12</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <Deterministic>true</Deterministic>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>
