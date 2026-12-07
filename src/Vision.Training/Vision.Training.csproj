@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(VisionFramework)-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>VisionTraining</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="train_yolo.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -14,6 +14,10 @@ VisionStation 是 Windows x64 工业视觉工位。支持海康 MVS 软触发、
 
 配方、模型、设置、图像和日志存放在同一运行数据目录。更换电脑时，可在停机后复制该目录；发布目录可单独升级。
 
+## 图片标注与训练
+
+同一解决方案包含独立的 `VisionTraining.exe`。可批量导入图片、快速画框、训练 YOLOv8 检测模型，并导出供现场配方使用的 ONNX。见[标注和训练操作](docs/YOLO-TRAINING.md)。
+
 ## 开发环境
 
 - Windows x64。
@@ -52,6 +56,7 @@ src/
   Vision.Core/             配方、结果、服务接口、单工位流程和状态
   Vision.Algorithms/       OpenCV 图像转换与连通目标计数
   Vision.Infrastructure/   文件图像源、模拟 PLC、JSON、SQLite、日志
+  Vision.Training/         图片标注、YOLO 数据集导出和训练界面
 tests/
   Vision.Tests/            算法、状态与持久化的离线自检程序
 docs/
