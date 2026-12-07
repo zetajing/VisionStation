@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Vision.Algorithms;
@@ -42,36 +43,17 @@ public sealed class SqliteResultStore : IResultStore
         InspectionResult result = run.Result;
         if (!Guid.TryParseExact(result.InspectionId, "N", out _))
             throw new ArgumentException("检测记录编号必须为规范 GUID。");
-        string directory = Path.Combine(paths.Images, result.StartedAt.ToLocalTime().ToString("yyyy-MM-dd"));
-        Directory.CreateDirectory(directory);
+        string group = GetImageGroup(result);
+        string date = result.StartedAt.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        string prefix = Path.Combine(paths.Images, group, date, result.InspectionId);
         List<string> written = new();
         try
         {
-            if (run.OriginalImage != null)
-            {
-                result.OriginalImagePath = Path.Combine(directory, result.InspectionId + ".original.png");
-                await SaveImageAsync(run.OriginalImage, result.OriginalImagePath, cancellationToken);
-                written.Add(result.OriginalImagePath);
-            }
-            if (run.ProcessedImage != null)
-            {
-                result.ProcessedImagePath = Path.Combine(directory, result.InspectionId + ".binary.png");
-                await SaveImageAsync(run.ProcessedImage, result.ProcessedImagePath, cancellationToken);
-                written.Add(result.ProcessedImagePath);
-            }
-            using SqliteConnection connection = new(connectionString);
-            await connection.OpenAsync(cancellationToken);
-            using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = """
-                INSERT INTO InspectionResults(InspectionId, RequestId, StartedAt, Verdict, Payload)
-                VALUES($id, $request, $time, $verdict, $payload);
-                """;
-            command.Parameters.AddWithValue("$id", result.InspectionId);
-            command.Parameters.AddWithValue("$request", result.RequestId);
-            command.Parameters.AddWithValue("$time", result.StartedAt.ToUniversalTime().ToString("O"));
-            command.Parameters.AddWithValue("$verdict", result.Verdict.ToString());
-            command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(result));
-            await command.ExecuteNonQueryAsync(cancellationToken);
+            result.OriginalImagePath = await SaveImageAndTrackAsync(
+                run.OriginalImage, prefix + ".original.png", written, cancellationToken);
+            result.ProcessedImagePath = await SaveImageAndTrackAsync(
+                run.ProcessedImage, prefix + ".result.png", written, cancellationToken);
+            await InsertResultAsync(result, cancellationToken);
         }
         catch
         {
@@ -82,6 +64,31 @@ public sealed class SqliteResultStore : IResultStore
             result.ProcessedImagePath = "";
             throw;
         }
+    }
+
+    private static string GetImageGroup(InspectionResult result)
+    {
+        if (result.Status == ExecutionStatus.Completed
+            && result.Verdict is QualityVerdict.OK or QualityVerdict.NG)
+            return result.Verdict.ToString();
+        return "ERROR";
+    }
+
+    private async Task InsertResultAsync(InspectionResult result, CancellationToken token)
+    {
+        using SqliteConnection connection = new(connectionString);
+        await connection.OpenAsync(token);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO InspectionResults(InspectionId, RequestId, StartedAt, Verdict, Payload)
+            VALUES($id, $request, $time, $verdict, $payload);
+            """;
+        command.Parameters.AddWithValue("$id", result.InspectionId);
+        command.Parameters.AddWithValue("$request", result.RequestId);
+        command.Parameters.AddWithValue("$time", result.StartedAt.ToUniversalTime().ToString("O"));
+        command.Parameters.AddWithValue("$verdict", result.Verdict.ToString());
+        command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(result));
+        await command.ExecuteNonQueryAsync(token);
     }
 
     public async Task<IReadOnlyList<InspectionResult>> ReadRecentAsync(int limit, CancellationToken cancellationToken)
@@ -104,14 +111,21 @@ public sealed class SqliteResultStore : IResultStore
         return results;
     }
 
-    private static async Task SaveImageAsync(ImageFrame image, string destination, CancellationToken cancellationToken)
+    private static async Task<string> SaveImageAndTrackAsync(ImageFrame? image, string destination,
+        List<string> written, CancellationToken token)
     {
+        if (image is null)
+            return "";
+
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         string temporary = destination + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
-            await Task.Run(() => ImageCodec.SavePng(image, temporary), cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
+            await Task.Run(() => ImageCodec.SavePng(image, temporary), token);
+            token.ThrowIfCancellationRequested();
             File.Move(temporary, destination, false);
+            written.Add(destination);
+            return destination;
         }
         finally
         {

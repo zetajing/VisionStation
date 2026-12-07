@@ -41,25 +41,43 @@ public sealed class StorageTests : IDisposable
     }
 
     [TestCase]
-    public async Task OfflineInspectionStoresImagesAndCanBeReplayed()
+    public async Task InspectionSavesOkAndNgImagesBeforePublishingAndCanReplay()
     {
         AppPaths paths = new(root);
         SampleImageGenerator.EnsureCreated(paths);
         SqliteResultStore store = new(paths);
         await store.InitializeAsync();
-        InspectionStation station = new(new FileImageSource(), new BlobCountAlgorithm(), store, new SimulatedPlcGateway());
-        InspectionRun run = await station.RunAsync(new InspectionRequest
+        SimulatedPlcGateway plc = new();
+        BlobCountAlgorithm algorithm = new();
+        InspectionStation station = new(new FileImageSource(), algorithm, store, plc);
+        InspectionRecipe recipe = new();
+        CancellationToken token = CancellationToken.None;
+        (string File, QualityVerdict Verdict)[] cases =
         {
-            ImagePath = Path.Combine(paths.Samples, "01_OK_3-parts.png")
-        }, new InspectionRecipe(), CancellationToken.None);
-        Check.Equal(QualityVerdict.OK, run.Result.Verdict);
-        InspectionResult saved = Check.Single(await store.ReadRecentAsync(10, CancellationToken.None));
-        Check.True(File.Exists(saved.OriginalImagePath));
-        Check.True(File.Exists(saved.ProcessedImagePath));
-        ImageFrame replay = ImageCodec.Load(saved.OriginalImagePath);
-        AnalysisOutput output = new BlobCountAlgorithm().Inspect(replay, new InspectionRecipe(), CancellationToken.None);
-        Check.Equal(saved.ActualCount, output.ActualCount);
-        Check.Equal(saved.RequestId, run.Result.RequestId);
+            ("01_OK_3-parts.png", QualityVerdict.OK), ("02_NG_2-parts.png", QualityVerdict.NG)
+        };
+        foreach ((string file, QualityVerdict verdict) in cases)
+        {
+            InspectionRequest request = new()
+            {
+                ImagePath = Path.Combine(paths.Samples, file),
+                RequiresAcknowledgement = true
+            };
+            await station.RunAsync(request, recipe, token);
+
+            InspectionResult published = plc.PendingResult!;
+            InspectionResult saved = (await store.FindByRequestAsync(request.RequestId, token))!;
+            Check.Equal(verdict, saved.Verdict);
+            Check.Equal(saved.OriginalImagePath, published.OriginalImagePath);
+            Check.Equal(saved.ProcessedImagePath, published.ProcessedImagePath);
+            string group = Path.Combine(paths.Images, verdict.ToString()) + Path.DirectorySeparatorChar;
+            Check.True(saved.OriginalImagePath.StartsWith(group, StringComparison.OrdinalIgnoreCase));
+            Check.True(saved.ProcessedImagePath.StartsWith(group, StringComparison.OrdinalIgnoreCase));
+            ImageFrame replay = ImageCodec.Load(saved.OriginalImagePath);
+            Check.True(File.Exists(saved.ProcessedImagePath));
+            Check.Equal(saved.ActualCount, algorithm.Inspect(replay, recipe, token).ActualCount);
+            await station.AcknowledgeAsync(request.RequestId, token);
+        }
     }
 
     [TestCase]

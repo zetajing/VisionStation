@@ -73,7 +73,9 @@ scripts/
 ```text
 recipes/                  已发布配方的独立 JSON 版本
 samples/                  合成示例图
-images/yyyy-MM-dd/        原图与阈值分割图
+images/OK/yyyy-MM-dd/     合格件原图和结果图
+images/NG/yyyy-MM-dd/     不合格件原图和结果图
+images/ERROR/yyyy-MM-dd/  异常周期已取得的图像
 logs/                     操作和完整异常日志
 results.db                SQLite 检测记录
 ```
@@ -85,7 +87,8 @@ $env:VISIONSTATION_DATA_DIR = 'D:\VisionStationData'
 dotnet run --project src/Vision.Desktop -c Release
 ```
 
-当前默认保存全部图像。尚无自动清理和磁盘阈值控制。原图、分割图和数据库记录保存成功后，才允许向模拟 PLC 发布完成结果。图像与 SQLite 不是跨文件原子事务；异常断电可能留下孤立图片，后续需增加启动检查和清理策略。
+每次检测保存已取得的原图和生成的结果图，文件名后缀分别是 `.original.png` 和 `.result.png`。
+在“历史记录”点“打开存图目录”即可查看，旧记录仍可从原路径打开。图像和数据库记录保存成功后，视觉工位才回传 PLC 结果。
 
 ## 验证和发布
 

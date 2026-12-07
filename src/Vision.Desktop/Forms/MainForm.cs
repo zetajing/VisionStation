@@ -74,10 +74,16 @@ public partial class MainForm : Form
         {
             Button button = new()
             {
-                Text = name, Tag = name, Size = new Size(156, 44), FlatStyle = FlatStyle.Flat,
-                ForeColor = Color.FromArgb(198, 211, 226), BackColor = UiStyle.Sidebar,
-                TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(12, 0, 0, 0),
-                Margin = new Padding(0, 0, 0, 8), Cursor = Cursors.Hand
+                Text = name,
+                Tag = name,
+                Size = new Size(156, 44),
+                FlatStyle = FlatStyle.Flat,
+                ForeColor = Color.FromArgb(198, 211, 226),
+                BackColor = UiStyle.Sidebar,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(12, 0, 0, 0),
+                Margin = new Padding(0, 0, 0, 8),
+                Cursor = Cursors.Hand
             };
             button.FlatAppearance.BorderSize = 0;
             button.Click += async (_, _) => await NavigateAsync(name);
@@ -169,7 +175,8 @@ public partial class MainForm : Form
     {
         using OpenFileDialog dialog = new()
         {
-            Title = "打开待检图像", Filter = "图像|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff|所有文件|*.*",
+            Title = "打开待检图像",
+            Filter = "图像|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff|所有文件|*.*",
             InitialDirectory = services.Paths.Samples
         };
         if (dialog.ShowDialog(this) == DialogResult.OK)
@@ -379,7 +386,7 @@ public partial class MainForm : Form
         InformationPage page = new("VisionStation · 工业视觉检测", new[]
         {
             ("运行数据目录", services.Paths.Root),
-            ("存储策略", "当前保存全部原图、分割图和 SQLite 结果；自动清理与容量阈值尚未实现，请根据实际项目补充。"),
+            ("存图", "原图和结果图按 OK、NG 和日期存放。历史记录页可以直接打开存图目录。"),
             ("配方", "发布版本单独保存。重启时恢复上次明确启用的版本。"),
             ("用户与权限 · 待实现", "当前没有账户登录和权限校验，所有操作面向开发调试。生产部署前需接入用户、角色和审计。"),
             ("设备与联机", "进入相机与设备页设置海康相机及 PLC。程序启动为离线状态。")

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Vision.Core.Models;
 using Vision.Desktop.Controls;
 
@@ -27,6 +28,7 @@ public sealed class HistoryPage : UserControl
         actions.Controls.Add(UiStyle.Button("刷新记录", async (_, _) => await RefreshSafelyAsync()));
         actions.Controls.Add(UiStyle.Button("查看所选结果", (_, _) => ViewSelected()));
         actions.Controls.Add(UiStyle.Button("用当前配方重检", (_, _) => ReinspectSelected()));
+        actions.Controls.Add(UiStyle.Button("打开存图目录", (_, _) => OpenImageFolder()));
         root.Controls.Add(actions, 0, 0);
         foreach (string title in new[] { "时间", "产品 / 版本", "来源", "执行", "判定", "数量", "耗时(ms)", "请求编号" })
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = title, Name = title });
@@ -74,5 +76,18 @@ public sealed class HistoryPage : UserControl
     {
         InspectionResult? selected = SelectedResult();
         if (selected != null) ReinspectRequested?.Invoke(selected);
+    }
+
+    private void OpenImageFolder()
+    {
+        try
+        {
+            using Process? explorer = Process.Start(new ProcessStartInfo
+            {
+                FileName = services.Paths.Images,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception error) { Failed?.Invoke(error); }
     }
 }
