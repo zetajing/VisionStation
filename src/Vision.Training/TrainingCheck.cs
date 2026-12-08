@@ -15,7 +15,7 @@ internal static class TrainingCheck
             DatasetExport dataset = CheckExport(project);
             output.WriteLine("PASS 标注自动保存、排除未确认图、训练/验证分组及 YOLO 标签");
             CheckMissingValidation(project);
-            output.WriteLine("PASS 验证集缺少已确认框时返回可跳转的提示");
+            output.WriteLine("PASS 验证集缺少已确认框时正常返回提示，不抛异常");
             string? python = Environment.GetEnvironmentVariable("VISION_TRAINING_PYTHON");
             if (!string.IsNullOrWhiteSpace(python))
             {
@@ -63,7 +63,9 @@ internal static class TrainingCheck
 
     private static DatasetExport CheckExport(LabelProject project)
     {
-        DatasetExport dataset = YoloDataset.Export(project);
+        (DatasetPlan? plan, DatasetIssue? issue) = YoloDataset.Prepare(project);
+        if (plan is null) throw new InvalidOperationException(issue?.Message ?? "无法准备数据集。");
+        DatasetExport dataset = YoloDataset.Export(plan);
         Require(dataset.Train == 8 && dataset.Validation == 4, "数据分组");
         string train_labels = Path.Combine(dataset.Directory, "labels", "train");
         string item = Path.Combine(train_labels, project.Data.Images[0].Id + ".txt");
@@ -85,12 +87,11 @@ internal static class TrainingCheck
         foreach (LabelImage image in positives) image.IsReviewed = false;
         try
         {
-            YoloDataset.Export(project);
-            throw new InvalidOperationException("没有确认的验证集框时，导出仍然成功。");
-        }
-        catch (MissingValidationSampleException error)
-        {
-            Require(error.Message.Contains("验证集"), "验证集提示");
+            (DatasetPlan? plan, DatasetIssue? issue) = YoloDataset.Prepare(project);
+            Require(plan is null && issue is { IsValidationMissing: true }, "验证集提示");
+            positives[0].IsReviewed = true;
+            (plan, issue) = YoloDataset.Prepare(project);
+            Require(plan is not null && issue is null, "确认验证图后可以准备导出");
         }
         finally
         {

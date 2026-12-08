@@ -100,7 +100,8 @@ internal sealed partial class TrainingForm : Form
         {
             using OpenFileDialog picker = new()
             {
-                Multiselect = true, Filter = "图片|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff",
+                Multiselect = true,
+                Filter = "图片|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff",
                 Title = "选择要导入的图片"
             };
             if (picker.ShowDialog(this) == DialogResult.OK) _ = ImportAsync(picker.FileNames);
@@ -115,7 +116,8 @@ internal sealed partial class TrainingForm : Form
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             EnumerationOptions options = new()
             {
-                RecurseSubdirectories = true, IgnoreInaccessible = true,
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
                 AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden
                     | FileAttributes.System
             };
@@ -390,10 +392,12 @@ internal sealed partial class TrainingForm : Form
         catch (Exception error) { ShowError(error); }
     }
 
-    private void ShowError(Exception error)
+    private void ShowError(Exception error) => ShowOperationNotice(error.Message);
+
+    private void ShowOperationNotice(string message)
     {
-        status.Text = error.Message;
-        MessageBox.Show(this, error.Message, "操作提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        status.Text = message;
+        MessageBox.Show(this, message, "操作提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private void OpenModelFolder()
@@ -403,7 +407,8 @@ internal sealed partial class TrainingForm : Form
             if (last_model is null) return;
             using Process? explorer = Process.Start(new ProcessStartInfo
             {
-                FileName = Path.GetDirectoryName(last_model)!, UseShellExecute = true
+                FileName = Path.GetDirectoryName(last_model)!,
+                UseShellExecute = true
             });
         });
     }

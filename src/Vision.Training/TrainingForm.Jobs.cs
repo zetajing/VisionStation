@@ -27,11 +27,15 @@ internal sealed partial class TrainingForm
 
     private async Task PrepareTrainingAsync()
     {
-        if (project is not LabelProject current) return;
+        if (project is not LabelProject current || operation is not null) return;
         string interpreter = python.Text.Trim();
+        if (interpreter.Length == 0)
+        {
+            ShowOperationNotice("请先选择 Python。");
+            return;
+        }
         await RunOperationAsync(async (progress, token) =>
         {
-            if (interpreter.Length == 0) throw new InvalidOperationException("请先选择 Python。");
             status.Text = "正在准备 Python 训练环境。";
             await TrainingRunner.PrepareAsync(interpreter, current.Root, progress, token);
             python.Text = TrainingRunner.ManagedPython;
@@ -41,10 +45,12 @@ internal sealed partial class TrainingForm
 
     private async Task ExportAsync()
     {
-        if (project is not LabelProject current) return;
+        if (project is not LabelProject current || operation is not null) return;
+        DatasetPlan? plan = PrepareDataset(current);
+        if (plan is null) return;
         await RunOperationAsync(async (progress, token) =>
         {
-            DatasetExport dataset = await Task.Run(() => YoloDataset.Export(current, token), token);
+            DatasetExport dataset = await Task.Run(() => YoloDataset.Export(plan, token), token);
             progress.Report($"数据集：{dataset.Manifest}");
             status.Text = $"已导出训练 {dataset.Train} 张、验证 {dataset.Validation} 张。";
         });
@@ -52,22 +58,41 @@ internal sealed partial class TrainingForm
 
     private async Task TrainAsync()
     {
-        if (project is not LabelProject current) return;
+        if (project is not LabelProject current || operation is not null) return;
         string interpreter = python.Text.Trim();
         TrainOptions options = new((int)size.Value, (int)epochs.Value, (int)batch.Value,
             device.SelectedIndex == 1);
+        if (interpreter.Length == 0)
+        {
+            ShowOperationNotice("请选择 Python 解释器。");
+            return;
+        }
+        if (options.ImageSize % 32 != 0)
+        {
+            ShowOperationNotice("输入尺寸须是 32 的倍数。");
+            return;
+        }
+        DatasetPlan? plan = PrepareDataset(current);
+        if (plan is null) return;
         await RunOperationAsync(async (progress, token) =>
         {
-            if (interpreter.Length == 0) throw new InvalidOperationException("请选择 Python 解释器。");
-            if (options.ImageSize % 32 != 0)
-                throw new InvalidOperationException("输入尺寸须是 32 的倍数。");
             status.Text = "正在导出数据集并启动训练。";
-            DatasetExport dataset = await Task.Run(() => YoloDataset.Export(current, token), token);
+            DatasetExport dataset = await Task.Run(() => YoloDataset.Export(plan, token), token);
             progress.Report($"训练 {dataset.Train} 张，验证 {dataset.Validation} 张");
             last_model = await TrainingRunner.TrainAsync(interpreter, dataset, current.Root,
                 options, progress, token);
             status.Text = "训练和 ONNX 导出完成。";
         });
+    }
+
+    private DatasetPlan? PrepareDataset(LabelProject current)
+    {
+        // 数据还没标完是正常状态，先提示用户，再决定是否启动后台任务。
+        (DatasetPlan? plan, DatasetIssue? issue) = YoloDataset.Prepare(current);
+        if (issue is null) return plan;
+        if (issue.IsValidationMissing) ShowValidationPrompt(issue.Message);
+        else ShowOperationNotice(issue.Message);
+        return null;
     }
 
     private async Task RunOperationAsync(Func<IProgress<string>, CancellationToken, Task> action)
@@ -77,19 +102,15 @@ internal sealed partial class TrainingForm
         operation = cancellation;
         RefreshOperationControls();
         Progress<string> progress = new(message => log.AppendText(message + Environment.NewLine));
-        MissingValidationSampleException? validation_error = null;
         try { await action(progress, cancellation.Token); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         { status.Text = "后台任务已停止。"; }
-        catch (MissingValidationSampleException error) { validation_error = error; }
         catch (Exception error) { ShowError(error); }
         finally
         {
             operation = null;
             RefreshOperationControls();
         }
-        if (validation_error is not null)
-            RunSafe(() => ShowValidationPrompt(validation_error.Message));
     }
 
     private void ShowValidationPrompt(string reason)
