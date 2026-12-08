@@ -25,8 +25,10 @@ internal sealed class YoloAlgorithm(string model_directory) : IDisposable
         using Mat region = new(image, roi);
         using Mat input = CreateInput(region, roi, recipe, out Letterbox placement);
         using Mat output = Predict(input, Path.Combine(model_directory, recipe.ModelFile), token);
-        List<Detection> detections = Decode(output, placement, recipe, classes.Length, token);
-        return Annotate(image, frame.Source, detections, classes, recipe.ModelConfidence);
+        float threshold = recipe.ModelConfidence;
+        List<Detection> detections = Decode(output, placement, classes, threshold, token,
+            out float highest_score);
+        return Annotate(image, frame.Source, detections, classes, threshold, highest_score);
     }
 
     private static Mat CreateInput(Mat region, Rect roi, InspectionRecipe recipe,
@@ -69,13 +71,15 @@ internal sealed class YoloAlgorithm(string model_directory) : IDisposable
         }
     }
 
-    private static List<Detection> Decode(Mat output, Letterbox placement,
-        InspectionRecipe recipe, int class_count, CancellationToken token)
+    private static List<Detection> Decode(Mat output, Letterbox placement, string[] classes,
+        float threshold, CancellationToken token, out float highest_score)
     {
+        int class_count = classes.Length;
         if (output.Dims != 3 || output.Size(0) != 1 || output.Type() != MatType.CV_32FC1
             || output.Size(1) != BOX_CHANNELS + class_count || output.Size(2) < 1)
             throw new InvalidDataException("要求 YOLOv8 Detect 原始输出 [1,4+类别数,N]。");
         List<Detection> detections = new();
+        highest_score = 0;
         for (int i = 0; i < output.Size(2); i++)
         {
             token.ThrowIfCancellationRequested();
@@ -92,7 +96,9 @@ internal sealed class YoloAlgorithm(string model_directory) : IDisposable
                     best_class = j;
                 }
             }
-            if (best_score < recipe.ModelConfidence)
+            if (classes[best_class] != "IGNORE")
+                highest_score = Math.Max(highest_score, best_score);
+            if (best_score < threshold)
                 continue;
             Rect box = ReadBox(output, i, placement);
             if (box.Width > 0 && box.Height > 0)
@@ -126,7 +132,7 @@ internal sealed class YoloAlgorithm(string model_directory) : IDisposable
     }
 
     private static AnalysisOutput Annotate(Mat image, string source, List<Detection> detections,
-        string[] classes, float confidence)
+        string[] classes, float confidence, float highest_score)
     {
         List<DetectedRegion> regions = new();
         bool has_ok = false;
@@ -149,11 +155,12 @@ internal sealed class YoloAlgorithm(string model_directory) : IDisposable
             }
         }
         bool passed = has_ok && !has_ng;
+        string no_target = $"YOLO 未检出目标（最高候选 {highest_score:F3}，阈值 {confidence:F2}）。";
         return new AnalysisOutput
         {
             Verdict = passed ? QualityVerdict.OK : QualityVerdict.NG,
             ReasonCode = has_ng ? "YOLO_DEFECT" : passed ? "OK" : "YOLO_NO_TARGET",
-            Message = has_ng ? "YOLO 检出 NG 类别。" : passed ? "YOLO 检出 OK 类别。" : "YOLO 未检出目标。",
+            Message = has_ng ? "YOLO 检出 NG 类别。" : passed ? "YOLO 检出 OK 类别。" : no_target,
             ActualCount = regions.Count,
             Regions = regions,
             ProcessedImage = ImageCodec.ToFrame(image, source)

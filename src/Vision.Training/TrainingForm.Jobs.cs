@@ -134,6 +134,8 @@ internal sealed partial class TrainingForm
         epochs.Enabled = can_edit;
         batch.Enabled = can_edit;
         device.Enabled = can_edit;
+        verify_confidence.Enabled = can_edit;
+        save_results.Enabled = can_edit;
         foreach (Button button in job_buttons) button.Enabled = can_edit;
         stop.Enabled = operation is not null;
         verify_stop.Enabled = operation is not null;

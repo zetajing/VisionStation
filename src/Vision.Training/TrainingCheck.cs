@@ -133,6 +133,26 @@ internal static class TrainingCheck
         using ModelInspector inspector = new(info, mapping, samples,
             Path.Combine(directory, "verify-out"));
         Require(inspector.EnumerateImages(samples).Count == 13, "批量图片枚举");
+        CheckSampleEnumeration(inspector, directory);
+    }
+
+    private static void CheckSampleEnumeration(ModelInspector inspector, string directory)
+    {
+        string project = Path.Combine(directory, "enumeration-check");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, LabelProject.MANIFEST), "{}");
+        string raw = Path.Combine(project, "input.png");
+        WriteColorImage(raw, Color.Red);
+        string[] generated = ["source", "exports", "runs", ModelInspector.OUTPUT_DIRECTORY];
+        foreach (string child in generated)
+        {
+            string folder = Path.Combine(project, child);
+            Directory.CreateDirectory(folder);
+            File.Copy(raw, Path.Combine(folder, "duplicate.png"));
+        }
+        Require(inspector.EnumerateImages(project).SequenceEqual([raw]), "只验证项目原图");
+        Require(inspector.EnumerateImages(Path.Combine(project, "source")).Count == 1,
+            "可以直接选择项目存图目录");
     }
 
     private const string FIXTURE_ONNX =
@@ -155,6 +175,23 @@ internal static class TrainingCheck
         ModelInfo info = ModelMetadata.Load(model);
         string output = Path.Combine(model_dir, "output");
         CheckImages(info, model_dir, output);
+        CheckConfidenceThreshold(info, model_dir, output);
+    }
+
+    private static void CheckConfidenceThreshold(ModelInfo info, string source, string output)
+    {
+        string file = Path.Combine(source, "weak.png");
+        WriteColorImage(file, Color.FromArgb(64, 0, 0));
+        string[] mapping = ModelMetadata.InferMapping(info.Classes);
+        List<VerifyItem> items = new();
+        using ModelInspector strict = new(info, mapping, source, output);
+        strict.Run([file], new Collect(items), false, CancellationToken.None);
+        Require(items[0].Reason == "YOLO_NO_TARGET" && items[0].Message.Contains("最高候选"),
+            "低于阈值时显示候选置信度");
+        using ModelInspector relaxed = new(info, mapping, source, output, confidence: 0.2f);
+        VerifySummary summary = relaxed.Run([file], new Collect(items), false,
+            CancellationToken.None);
+        Require(summary.Ok == 1, "验证使用所选置信度阈值");
     }
 
     private static void CheckImages(ModelInfo info, string model_dir, string output)

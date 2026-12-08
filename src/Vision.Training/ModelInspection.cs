@@ -84,6 +84,7 @@ internal static class ModelMetadata
 /// <summary>用训练好的 ONNX 模型遍历图片，逐张给出 OK/NG 判定并可选保存标注图。</summary>
 internal sealed class ModelInspector : IDisposable
 {
+    internal const string OUTPUT_DIRECTORY = "_yolo_verify";
     private const string VERDICT_OK = "OK";
     private const string VERDICT_NG = "NG";
     private const string VERDICT_ERROR = "ERROR";
@@ -98,7 +99,8 @@ internal sealed class ModelInspector : IDisposable
     private readonly string source_root;
     private readonly string output_root;
 
-    public ModelInspector(ModelInfo info, string[] mapping, string source_root, string output_root)
+    public ModelInspector(ModelInfo info, string[] mapping, string source_root, string output_root,
+        float confidence = InspectionRecipe.DEFAULT_MODEL_CONFIDENCE)
     {
         algorithm = new RecipeAlgorithm(Path.GetDirectoryName(info.Path)!);
         recipe = new InspectionRecipe
@@ -107,7 +109,8 @@ internal sealed class ModelInspector : IDisposable
             ModelFile = Path.GetFileName(info.Path),
             ModelWidth = info.Width,
             ModelHeight = info.Height,
-            ModelClasses = string.Join(",", mapping)
+            ModelClasses = string.Join(",", mapping),
+            ModelConfidence = confidence
         };
         this.source_root = source_root;
         this.output_root = output_root;
@@ -117,15 +120,37 @@ internal sealed class ModelInspector : IDisposable
     {
         EnumerationOptions options = new()
         {
-            RecurseSubdirectories = true,
             IgnoreInaccessible = true,
             AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden
                 | FileAttributes.System
         };
-        return Directory.EnumerateFiles(directory, "*", options)
-            .Where(path => IMAGE_TYPES.Contains(Path.GetExtension(path)))
-            .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        string[] files = ListSamples(directory, options).Order(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        string source = Path.Combine(directory, LabelProject.SOURCE_DIRECTORY);
+        if (files.Length == 0 && IsLabelProject(directory) && Directory.Exists(source))
+            return ListSamples(source, options).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        return files;
     }
+
+    private static IEnumerable<string> ListSamples(string directory, EnumerationOptions options)
+    {
+        foreach (string file in Directory.EnumerateFiles(directory, "*", options))
+        {
+            if (IMAGE_TYPES.Contains(Path.GetExtension(file))) yield return file;
+        }
+        bool is_label_project = IsLabelProject(directory);
+        foreach (string folder in Directory.EnumerateDirectories(directory, "*", options))
+        {
+            string name = Path.GetFileName(folder);
+            // 验证项目原图时，排除重复的导出图与上次的结果图。
+            if (name.Equals(OUTPUT_DIRECTORY, StringComparison.OrdinalIgnoreCase)
+                || (is_label_project && LabelProject.IsProjectOutputDirectory(name))) continue;
+            foreach (string file in ListSamples(folder, options)) yield return file;
+        }
+    }
+
+    private static bool IsLabelProject(string directory) =>
+        File.Exists(Path.Combine(directory, LabelProject.MANIFEST));
 
     public VerifySummary Run(IReadOnlyList<string> files, IProgress<VerifyItem> progress,
         bool save_images, CancellationToken token)

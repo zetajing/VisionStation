@@ -1,3 +1,5 @@
+using Vision.Core.Models;
+
 namespace Vision.Training;
 
 internal sealed partial class TrainingForm
@@ -9,7 +11,8 @@ internal sealed partial class TrainingForm
     private readonly Label project_name = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
     private readonly Label counts = new()
     {
-        Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft
+        Dock = DockStyle.Fill,
+        TextAlign = ContentAlignment.MiddleLeft
     };
     private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
     private readonly ListBox images = new() { Dock = DockStyle.Fill, IntegralHeight = false };
@@ -17,11 +20,13 @@ internal sealed partial class TrainingForm
     private readonly ListBox boxes = new() { Dock = DockStyle.Fill, IntegralHeight = false };
     private readonly TextBox class_name = new()
     {
-        Dock = DockStyle.Fill, PlaceholderText = "输入类别名称"
+        Dock = DockStyle.Fill,
+        PlaceholderText = "输入类别名称"
     };
     private readonly ComboBox split = new()
     {
-        Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList
+        Dock = DockStyle.Fill,
+        DropDownStyle = ComboBoxStyle.DropDownList
     };
     private readonly CheckBox import_validation = new() { Text = "导入到验证集", AutoSize = true };
     private readonly LabelCanvas canvas = new();
@@ -34,13 +39,19 @@ internal sealed partial class TrainingForm
     private readonly NumericUpDown batch = Number(1, 64, 2);
     private readonly ComboBox device = new()
     {
-        Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList
+        Dock = DockStyle.Fill,
+        DropDownStyle = ComboBoxStyle.DropDownList
     };
     private readonly TextBox log = new()
     {
-        Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both,
-        WordWrap = false, BackColor = Color.FromArgb(24, 35, 49),
-        ForeColor = Color.FromArgb(220, 233, 241), Font = new Font("Consolas", 10)
+        Dock = DockStyle.Fill,
+        Multiline = true,
+        ReadOnly = true,
+        ScrollBars = ScrollBars.Both,
+        WordWrap = false,
+        BackColor = Color.FromArgb(24, 35, 49),
+        ForeColor = Color.FromArgb(220, 233, 241),
+        Font = new Font("Consolas", 10)
     };
     private Button stop = null!;
     private Button model_folder = null!;
@@ -52,19 +63,36 @@ internal sealed partial class TrainingForm
     private readonly TextBox verify_images = new() { Dock = DockStyle.Fill, ReadOnly = true };
     private readonly DataGridView mapping_grid = new()
     {
-        RowHeadersVisible = false, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
-        BackgroundColor = SURFACE, GridColor = GRID
+        RowHeadersVisible = false,
+        AllowUserToAddRows = false,
+        AllowUserToDeleteRows = false,
+        BackgroundColor = SURFACE,
+        GridColor = GRID
     };
     private readonly DataGridView results_grid = new()
     {
-        Dock = DockStyle.Fill, ReadOnly = true, RowHeadersVisible = false,
+        Dock = DockStyle.Fill,
+        ReadOnly = true,
+        RowHeadersVisible = false,
         AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-        BackgroundColor = SURFACE, GridColor = GRID
+        BackgroundColor = SURFACE,
+        GridColor = GRID
     };
     private readonly Label verify_summary = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
+    private readonly NumericUpDown verify_confidence = new()
+    {
+        Dock = DockStyle.Fill,
+        DecimalPlaces = 2,
+        Minimum = 0.01m,
+        Maximum = 1,
+        Value = (decimal)InspectionRecipe.DEFAULT_MODEL_CONFIDENCE,
+        Increment = 0.05m
+    };
     private readonly CheckBox save_results = new()
     {
-        Text = "保存标注结果图", Checked = true, AutoSize = true
+        Text = "保存标注结果图",
+        Checked = true,
+        AutoSize = true
     };
 
     private void BuildLayout()
@@ -247,6 +275,9 @@ internal sealed partial class TrainingForm
         results_grid.Columns.Add("verdict", "判定");
         results_grid.Columns.Add("reason", "原因");
         results_grid.Columns.Add("message", "说明");
+        results_grid.Columns["verdict"].FillWeight = 40;
+        results_grid.Columns["reason"].FillWeight = 80;
+        results_grid.Columns["message"].FillWeight = 220;
         body.Controls.Add(results, 1, 0);
         return body;
     }
@@ -278,6 +309,7 @@ internal sealed partial class TrainingForm
         image_tools.Controls.Add(JobButton("选择图片目录", () => RunSafe(SelectImagesDirectory)));
         image_tools.Controls.Add(JobButton("用当前项目图片", () => RunSafe(UseProjectImages)));
         controls.Controls.Add(image_tools);
+        controls.Controls.Add(SettingRow("置信度阈值", verify_confidence));
         controls.Controls.Add(save_results);
         verify_start = JobButton("开始验证", () => _ = StartVerificationAsync(), true);
         controls.Controls.Add(verify_start);
@@ -293,7 +325,8 @@ internal sealed partial class TrainingForm
         mapping_grid.Columns.Add("class_name", "类别");
         mapping_grid.Columns.Add(new DataGridViewComboBoxColumn
         {
-            HeaderText = "判定", DataSource = new[] { "OK", "NG", "IGNORE" }
+            HeaderText = "判定",
+            DataSource = new[] { "OK", "NG", "IGNORE" }
         });
         mapping_grid.Columns[0].ReadOnly = true;
         mapping_grid.Columns[0].Width = 198;
@@ -309,25 +342,37 @@ internal sealed partial class TrainingForm
 
     private static TableLayoutPanel Grid(int columns, int rows) => new()
     {
-        Dock = DockStyle.Fill, ColumnCount = columns, RowCount = rows, Margin = Padding.Empty
+        Dock = DockStyle.Fill,
+        ColumnCount = columns,
+        RowCount = rows,
+        Margin = Padding.Empty
     };
 
     private static FlowLayoutPanel Actions() => new()
     {
-        Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty
+        Dock = DockStyle.Fill,
+        AutoScroll = true,
+        Margin = Padding.Empty
     };
 
     private static Label Title(string text) => new()
     {
-        Text = text, AutoSize = true, ForeColor = INK,
-        Margin = new Padding(1, 5, 0, 3), Font = new Font("Microsoft YaHei UI", 9, FontStyle.Bold)
+        Text = text,
+        AutoSize = true,
+        ForeColor = INK,
+        Margin = new Padding(1, 5, 0, 3),
+        Font = new Font("Microsoft YaHei UI", 9, FontStyle.Bold)
     };
 
     private static NumericUpDown Number(int min, int max, int value, int step = 1)
     {
         return new NumericUpDown
         {
-            Dock = DockStyle.Fill, Minimum = min, Maximum = max, Value = value, Increment = step
+            Dock = DockStyle.Fill,
+            Minimum = min,
+            Maximum = max,
+            Value = value,
+            Increment = step
         };
     }
 
@@ -347,11 +392,15 @@ internal sealed partial class TrainingForm
     {
         Button button = new()
         {
-            Text = text, AutoSize = true, MinimumSize = new Size(74, 34),
-            Padding = new Padding(6, 1, 6, 1), FlatStyle = FlatStyle.Flat,
+            Text = text,
+            AutoSize = true,
+            MinimumSize = new Size(74, 34),
+            Padding = new Padding(6, 1, 6, 1),
+            FlatStyle = FlatStyle.Flat,
             BackColor = is_primary ? ACCENT : Color.White,
             ForeColor = is_primary ? Color.White : INK,
-            Margin = new Padding(2, 2, 5, 4), UseVisualStyleBackColor = false
+            Margin = new Padding(2, 2, 5, 4),
+            UseVisualStyleBackColor = false
         };
         button.FlatAppearance.BorderColor = is_primary ? ACCENT : Color.FromArgb(204, 214, 226);
         button.Click += (_, _) => run();

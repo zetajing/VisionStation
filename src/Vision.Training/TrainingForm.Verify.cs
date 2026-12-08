@@ -4,7 +4,6 @@ internal sealed partial class TrainingForm
 {
     private const string MAPPING_OK = "OK";
     private const string MAPPING_IGNORE = "IGNORE";
-    private const string VERIFY_FOLDER = "_yolo_verify";
     private const string TIME_FORMAT = "yyyyMMdd_HHmmss";
     private ModelInfo? model_info;
 
@@ -14,7 +13,8 @@ internal sealed partial class TrainingForm
     {
         using OpenFileDialog picker = new()
         {
-            Filter = "ONNX 模型|*.onnx", Title = "选择训练导出的 best.onnx"
+            Filter = "ONNX 模型|*.onnx",
+            Title = "选择训练导出的 best.onnx"
         };
         if (picker.ShowDialog(this) == DialogResult.OK) LoadModel(picker.FileName);
     }
@@ -90,10 +90,13 @@ internal sealed partial class TrainingForm
 
     private async Task RunVerificationAsync(string source, string[] mapping)
     {
-        string output = Path.Combine(source, VERIFY_FOLDER, DateTime.Now.ToString(TIME_FORMAT));
+        string output = Path.Combine(source, ModelInspector.OUTPUT_DIRECTORY,
+            DateTime.Now.ToString(TIME_FORMAT));
         results_grid.Rows.Clear();
         verify_summary.Text = "正在验证…";
-        using ModelInspector verifier = new(model_info!, mapping, source, output);
+        float confidence = (float)verify_confidence.Value;
+        bool should_save = save_results.Checked;
+        using ModelInspector verifier = new(model_info!, mapping, source, output, confidence);
         IReadOnlyList<string> files = verifier.EnumerateImages(source);
         if (files.Count == 0)
         {
@@ -104,7 +107,7 @@ internal sealed partial class TrainingForm
         await RunOperationAsync(async (log, token) =>
         {
             VerifySummary summary = await Task.Run(
-                () => verifier.Run(files, progress, save_results.Checked, token), token);
+                () => verifier.Run(files, progress, should_save, token), token);
             ShowSummary(summary);
         });
     }

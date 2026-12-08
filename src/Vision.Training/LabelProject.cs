@@ -29,7 +29,8 @@ internal sealed class Labels
 
 internal sealed class LabelProject
 {
-    private const string MANIFEST = "vision-training.json";
+    internal const string MANIFEST = "vision-training.json";
+    internal const string SOURCE_DIRECTORY = "source";
     internal const string IMAGE_EXTENSION = ".png";
     private static readonly JsonSerializerOptions JSON = new() { WriteIndented = true };
     private static readonly HashSet<string> IMAGE_TYPES = new(StringComparer.OrdinalIgnoreCase)
@@ -44,7 +45,7 @@ internal sealed class LabelProject
     private LabelProject(string root, Labels data)
     {
         Root = root;
-        Source = Path.Combine(root, "source");
+        Source = Path.Combine(root, SOURCE_DIRECTORY);
         Data = data;
     }
 
@@ -120,10 +121,13 @@ internal sealed class LabelProject
     {
         string relative = Path.GetRelativePath(Root, path);
         string first = relative.Split(Path.DirectorySeparatorChar, 2)[0];
-        return first.Equals("source", StringComparison.OrdinalIgnoreCase)
-            || first.Equals("exports", StringComparison.OrdinalIgnoreCase)
-            || first.Equals("runs", StringComparison.OrdinalIgnoreCase);
+        return IsProjectOutputDirectory(first);
     }
+
+    internal static bool IsProjectOutputDirectory(string name) =>
+        name.Equals(SOURCE_DIRECTORY, StringComparison.OrdinalIgnoreCase)
+        || name.Equals("exports", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("runs", StringComparison.OrdinalIgnoreCase);
 
     private bool TryImport(string path, DatasetSplit split, HashSet<string> known)
     {

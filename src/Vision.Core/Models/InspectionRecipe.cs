@@ -7,6 +7,8 @@ public enum AlgorithmKind { BlobCount, Circlip, Yolo }
 /// <summary>产品配方。界面编辑草稿，每次检测使用独立快照。</summary>
 public sealed class InspectionRecipe
 {
+    public const float DEFAULT_MODEL_CONFIDENCE = 0.5f;
+
     [Category("1. 产品"), DisplayName("检测算法")]
     public AlgorithmKind Algorithm { get; set; }
 
@@ -29,7 +31,7 @@ public sealed class InspectionRecipe
     public int ModelHeight { get; set; } = 640;
 
     [Category("6. YOLO"), DisplayName("置信度")]
-    public float ModelConfidence { get; set; } = 0.5f;
+    public float ModelConfidence { get; set; } = DEFAULT_MODEL_CONFIDENCE;
 
     [Category("1. 产品"), DisplayName("配方编号"), ReadOnly(true)]
     public string Id { get; set; } = "washer-count";
