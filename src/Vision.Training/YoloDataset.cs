@@ -5,6 +5,9 @@ namespace Vision.Training;
 
 internal sealed record DatasetExport(string Directory, string Manifest, int Train, int Validation);
 
+internal sealed class MissingValidationSampleException()
+    : InvalidOperationException("验证集至少需要一张已画框并确认的图片。");
+
 internal static class YoloDataset
 {
     public static DatasetExport Export(LabelProject project, CancellationToken token = default)
@@ -41,9 +44,10 @@ internal static class YoloDataset
         {
             HashSet<int> labels = images.Where(image => image.Split == split)
                 .SelectMany(image => image.Boxes).Select(box => box.ClassId).ToHashSet();
+            if (labels.Count == 0 && split == DatasetSplit.Validation)
+                throw new MissingValidationSampleException();
             if (labels.Count == 0)
-                throw new InvalidOperationException(
-                    $"请在{(split == DatasetSplit.Train ? "训练集" : "验证集")}确认至少一张有框图。");
+                throw new InvalidOperationException("训练集至少需要一张已画框并确认的图片。");
             if (split == DatasetSplit.Train && labels.Count != classes.Count)
             {
                 string missing = string.Join("、",

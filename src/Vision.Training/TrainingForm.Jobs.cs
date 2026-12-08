@@ -77,15 +77,35 @@ internal sealed partial class TrainingForm
         operation = cancellation;
         RefreshOperationControls();
         Progress<string> progress = new(message => log.AppendText(message + Environment.NewLine));
+        MissingValidationSampleException? validation_error = null;
         try { await action(progress, cancellation.Token); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         { status.Text = "后台任务已停止。"; }
+        catch (MissingValidationSampleException error) { validation_error = error; }
         catch (Exception error) { ShowError(error); }
         finally
         {
             operation = null;
             RefreshOperationControls();
         }
+        if (validation_error is not null)
+            RunSafe(() => ShowValidationPrompt(validation_error.Message));
+    }
+
+    private void ShowValidationPrompt(string reason)
+    {
+        const string GUIDANCE = "在图片标注页选一张样图，把右下角的“样本用途”改为“验证集”。"
+            + "画框后按 F 确认，已确认且有框的图片只需修改用途。";
+        status.Text = reason;
+        string message = $"{reason}\n\n{GUIDANCE}\n\n现在去图片标注页吗？";
+        if (MessageBox.Show(this, message, "补齐验证集", MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        tabs.SelectedTab = annotation_tab;
+        // 优先回到有框的验证集草稿，用户检查后可以直接按 F 确认。
+        int draft = RequireProject().Data.Images.FindIndex(image =>
+            image.Split == DatasetSplit.Validation && !image.IsReviewed && image.Boxes.Count > 0);
+        if (draft >= 0) images.SelectedIndex = draft;
+        status.Text = draft >= 0 ? "已打开验证集的有框草稿，检查后按 F 确认。" : GUIDANCE;
     }
 
     private void RefreshOperationControls()

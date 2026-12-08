@@ -14,6 +14,8 @@ internal static class TrainingCheck
             LabelProject project = MakeProject(directory);
             DatasetExport dataset = CheckExport(project);
             output.WriteLine("PASS 标注自动保存、排除未确认图、训练/验证分组及 YOLO 标签");
+            CheckMissingValidation(project);
+            output.WriteLine("PASS 验证集缺少已确认框时返回可跳转的提示");
             string? python = Environment.GetEnvironmentVariable("VISION_TRAINING_PYTHON");
             if (!string.IsNullOrWhiteSpace(python))
             {
@@ -73,6 +75,27 @@ internal static class TrainingCheck
             project.Data.Images[^1].Id + ".png");
         Require(!File.Exists(skipped), "未确认图未导出");
         return dataset;
+    }
+
+    private static void CheckMissingValidation(LabelProject project)
+    {
+        LabelImage[] positives = project.Data.Images.Where(image =>
+            image.Split == DatasetSplit.Validation && image.IsReviewed && image.Boxes.Count > 0)
+            .ToArray();
+        foreach (LabelImage image in positives) image.IsReviewed = false;
+        try
+        {
+            YoloDataset.Export(project);
+            throw new InvalidOperationException("没有确认的验证集框时，导出仍然成功。");
+        }
+        catch (MissingValidationSampleException error)
+        {
+            Require(error.Message.Contains("验证集"), "验证集提示");
+        }
+        finally
+        {
+            foreach (LabelImage image in positives) image.IsReviewed = true;
+        }
     }
 
     private static void WriteSample(string path, int seed)
