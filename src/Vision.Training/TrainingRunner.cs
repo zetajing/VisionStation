@@ -22,7 +22,8 @@ internal static class TrainingRunner
     public static string? ResolvePython(string input)
     {
         string configured = input.Trim().Trim('"');
-        if (configured.Length > 0 && !configured.Equals("python", StringComparison.OrdinalIgnoreCase)
+        if (configured.Length > 0
+            && !configured.Equals("python", StringComparison.OrdinalIgnoreCase)
             && !configured.Equals(PYTHON_NAME, StringComparison.OrdinalIgnoreCase))
             return IsPythonFile(configured) ? configured : null;
 
@@ -44,7 +45,8 @@ internal static class TrainingRunner
     private static bool IsPythonFile(string path)
     {
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string aliases = Path.Combine(local, "Microsoft", "WindowsApps") + Path.DirectorySeparatorChar;
+        string aliases = Path.Combine(local, "Microsoft", "WindowsApps")
+            + Path.DirectorySeparatorChar;
         // 商店的占位程序名也叫 python.exe，但没安装解释器时会返回 9009。
         return Path.IsPathFullyQualified(path) && File.Exists(path)
             && !Path.GetFullPath(path).StartsWith(aliases, StringComparison.OrdinalIgnoreCase);
