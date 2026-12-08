@@ -15,6 +15,7 @@ from ultralytics import YOLO, settings
 BASE_MODEL = "yolov8n.pt"
 RUN_NAME = "inspection"
 EXPORT_OPSET = 13
+CPU_DEVICE = "cpu"
 
 
 def read_options():
@@ -28,6 +29,14 @@ def read_options():
     return parser.parse_args()
 
 
+def resolve_device(requested):
+    # 托管环境装的是 CPU 版 torch，选了 GPU 也必然失败，这里静默回退以免中断训练。
+    if requested == CPU_DEVICE or torch.cuda.is_available():
+        return requested
+    print(f"CUDA 不可用，已回退到 CPU（torch {torch.__version__}）", flush=True)
+    return CPU_DEVICE
+
+
 def train_model(options):
     settings.update({"sync": False, "hub": False})
     configure_plot_font()
@@ -38,7 +47,7 @@ def train_model(options):
         epochs=options.epochs,
         batch=options.batch,
         imgsz=options.size,
-        device=options.device,
+        device=resolve_device(options.device),
         workers=0,
         project=str(options.output),
         name=RUN_NAME,

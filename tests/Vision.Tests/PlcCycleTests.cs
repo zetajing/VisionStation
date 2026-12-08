@@ -6,9 +6,12 @@ namespace Vision.Tests;
 
 public sealed class PlcCycleTests : IDisposable
 {
-    private readonly AppPaths paths = new(Directory.CreateTempSubdirectory("vision-plc-").FullName);
+    private readonly TempDirectory temp = TempDirectory.Create();
+    private readonly AppPaths paths;
     private SqliteResultStore store = null!;
     private int captures;
+
+    public PlcCycleTests() => paths = new AppPaths(temp.Path);
 
     [TestCase]
     public async Task ReplayAndRestartNeverCaptureTwice()
@@ -70,6 +73,6 @@ public sealed class PlcCycleTests : IDisposable
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        Directory.Delete(paths.Root, recursive: true);
+        temp.Dispose();
     }
 }

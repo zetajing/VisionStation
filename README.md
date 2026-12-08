@@ -16,7 +16,7 @@ VisionStation 是 Windows x64 工业视觉工位。支持海康 MVS 软触发、
 
 ## 图片标注与训练
 
-同一解决方案包含独立的 `VisionTraining.exe`。可批量导入图片、快速画框、训练 YOLOv8 检测模型，并导出供现场配方使用的 ONNX。见[标注和训练操作](docs/YOLO-TRAINING.md)。
+同一解决方案包含独立的 `VisionTraining.exe`。可批量导入图片、快速画框、训练 YOLOv8 检测模型，并导出供现场配方使用的 ONNX。训练工具的「模型验证」页可用刚训练的模型遍历图片判定 OK/NG，并按判定分目录保存标注结果图。见[标注和训练操作](docs/YOLO-TRAINING.md)。
 
 ## 开发环境
 

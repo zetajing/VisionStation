@@ -10,7 +10,8 @@ namespace Vision.Tests;
 /// <summary>真实文件、SQLite 和原生 OpenCV 的集成验证。</summary>
 public sealed class StorageTests : IDisposable
 {
-    private readonly string root = Path.Combine(Path.GetTempPath(), "VisionStationTests", Guid.NewGuid().ToString("N"));
+    private readonly TempDirectory temp = TempDirectory.Create();
+    private string root => temp.Path;
 
     [TestCase]
     public async Task NativeSqliteMeetsMinimumPatchedVersion()
@@ -103,11 +104,8 @@ public sealed class StorageTests : IDisposable
 
     public void Dispose()
     {
-        // 只删除本测试在临时目录创建的 GUID 子目录，不接触用户运行数据。
+        // 连接池仍占用数据库文件，先释放池再删除本用例的独立目录。
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        string allowedRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "VisionStationTests")) + Path.DirectorySeparatorChar;
-        string target = Path.GetFullPath(root);
-        if (target.StartsWith(allowedRoot, StringComparison.OrdinalIgnoreCase) && Directory.Exists(target))
-            Directory.Delete(target, true);
+        temp.Dispose();
     }
 }

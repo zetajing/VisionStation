@@ -5,6 +5,7 @@ internal sealed partial class TrainingForm
     private static readonly Color ACCENT = Color.FromArgb(0, 114, 116);
     private static readonly Color INK = Color.FromArgb(28, 44, 60);
     private static readonly Color SURFACE = Color.FromArgb(240, 245, 249);
+    private static readonly Color GRID = Color.FromArgb(214, 224, 234);
     private readonly Label project_name = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
     private readonly Label counts = new()
     {
@@ -43,7 +44,28 @@ internal sealed partial class TrainingForm
     };
     private Button stop = null!;
     private Button model_folder = null!;
+    private Button verify_start = null!;
+    private Button verify_stop = null!;
     private readonly List<Button> job_buttons = new();
+    private readonly TabPage verify_tab = new("模型验证");
+    private readonly TextBox verify_model = new() { Dock = DockStyle.Fill, ReadOnly = true };
+    private readonly TextBox verify_images = new() { Dock = DockStyle.Fill, ReadOnly = true };
+    private readonly DataGridView mapping_grid = new()
+    {
+        RowHeadersVisible = false, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+        BackgroundColor = SURFACE, GridColor = GRID
+    };
+    private readonly DataGridView results_grid = new()
+    {
+        Dock = DockStyle.Fill, ReadOnly = true, RowHeadersVisible = false,
+        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+        BackgroundColor = SURFACE, GridColor = GRID
+    };
+    private readonly Label verify_summary = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
+    private readonly CheckBox save_results = new()
+    {
+        Text = "保存标注结果图", Checked = true, AutoSize = true
+    };
 
     private void BuildLayout()
     {
@@ -67,9 +89,11 @@ internal sealed partial class TrainingForm
         status.TextAlign = ContentAlignment.MiddleLeft;
         annotation_tab.BackColor = SURFACE;
         training_tab.BackColor = SURFACE;
+        verify_tab.BackColor = SURFACE;
         annotation_tab.Controls.Add(BuildAnnotation());
         training_tab.Controls.Add(BuildTraining());
-        tabs.TabPages.AddRange([annotation_tab, training_tab]);
+        verify_tab.Controls.Add(BuildVerification());
+        tabs.TabPages.AddRange([annotation_tab, training_tab, verify_tab]);
         Controls.Add(root);
     }
 
@@ -203,6 +227,77 @@ internal sealed partial class TrainingForm
         controls.Controls.Add(stop);
         controls.Controls.Add(model_folder);
         return controls;
+    }
+
+    private Control BuildVerification()
+    {
+        TableLayoutPanel body = Grid(2, 1);
+        body.Padding = new Padding(10);
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 344));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        body.Controls.Add(BuildVerificationSettings(), 0, 0);
+        TableLayoutPanel results = Grid(1, 3);
+        results.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        results.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        results.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        results.Controls.Add(Title("逐张判定结果"), 0, 0);
+        results.Controls.Add(results_grid, 0, 1);
+        results.Controls.Add(verify_summary, 0, 2);
+        results_grid.Columns.Add("image", "图片");
+        results_grid.Columns.Add("verdict", "判定");
+        results_grid.Columns.Add("reason", "原因");
+        results_grid.Columns.Add("message", "说明");
+        body.Controls.Add(results, 1, 0);
+        return body;
+    }
+
+    private Control BuildVerificationSettings()
+    {
+        FlowLayoutPanel controls = Actions();
+        controls.FlowDirection = FlowDirection.TopDown;
+        controls.WrapContents = false;
+        controls.Padding = new Padding(0, 0, 9, 0);
+        controls.Controls.Add(Title("训练模型"));
+        verify_model.Width = 324;
+        controls.Controls.Add(verify_model);
+        FlowLayoutPanel model_tools = Actions();
+        model_tools.Dock = DockStyle.None;
+        model_tools.AutoSize = true;
+        model_tools.Controls.Add(JobButton("选择 ONNX 模型", () => RunSafe(SelectModel)));
+        model_tools.Controls.Add(JobButton("用最新训练模型", () => RunSafe(UseLatestModel)));
+        controls.Controls.Add(model_tools);
+        controls.Controls.Add(Title("类别映射（按 best.json 编号）"));
+        ConfigureMappingGrid();
+        controls.Controls.Add(mapping_grid);
+        controls.Controls.Add(Title("图片目录"));
+        verify_images.Width = 324;
+        controls.Controls.Add(verify_images);
+        FlowLayoutPanel image_tools = Actions();
+        image_tools.Dock = DockStyle.None;
+        image_tools.AutoSize = true;
+        image_tools.Controls.Add(JobButton("选择图片目录", () => RunSafe(SelectImagesDirectory)));
+        image_tools.Controls.Add(JobButton("用当前项目图片", () => RunSafe(UseProjectImages)));
+        controls.Controls.Add(image_tools);
+        controls.Controls.Add(save_results);
+        verify_start = JobButton("开始验证", () => _ = StartVerificationAsync(), true);
+        controls.Controls.Add(verify_start);
+        verify_stop = Button("停止", () => operation?.Cancel());
+        controls.Controls.Add(verify_stop);
+        return controls;
+    }
+
+    private void ConfigureMappingGrid()
+    {
+        mapping_grid.Dock = DockStyle.None;
+        mapping_grid.Size = new Size(324, 160);
+        mapping_grid.Columns.Add("class_name", "类别");
+        mapping_grid.Columns.Add(new DataGridViewComboBoxColumn
+        {
+            HeaderText = "判定", DataSource = new[] { "OK", "NG", "IGNORE" }
+        });
+        mapping_grid.Columns[0].ReadOnly = true;
+        mapping_grid.Columns[0].Width = 198;
+        mapping_grid.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
     }
 
     private Button JobButton(string text, Action action, bool is_primary = false)

@@ -45,7 +45,8 @@ public sealed class ProductionAlgorithmTests
     [TestCase]
     public void YoloPredictsBothClassesAndHandlesEmptyOrInvalidModel()
     {
-        string directory = Directory.CreateTempSubdirectory("vision-yolo-").FullName;
+        using TempDirectory temp = TempDirectory.Create();
+        string directory = temp.Path;
         try
         {
             // 这个微型卷积模型只测试图像预处理和推理接口。红色为 OK，蓝色为 NG。

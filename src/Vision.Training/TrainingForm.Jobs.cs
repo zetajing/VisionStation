@@ -136,6 +136,7 @@ internal sealed partial class TrainingForm
         device.Enabled = can_edit;
         foreach (Button button in job_buttons) button.Enabled = can_edit;
         stop.Enabled = operation is not null;
+        verify_stop.Enabled = operation is not null;
         model_folder.Enabled = can_edit && last_model is not null;
     }
 }

@@ -8,4 +8,9 @@
   <ItemGroup>
     <Content Include="train_yolo.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Vision.Core/Vision.Core.csproj" />
+    <ProjectReference Include="../Vision.Algorithms/Vision.Algorithms.csproj" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260627" />
+  </ItemGroup>
 </Project>

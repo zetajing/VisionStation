@@ -18,6 +18,10 @@ internal static class TrainingCheck
             output.WriteLine("PASS 标注自动保存、排除未确认图、训练/验证分组及 YOLO 标签");
             CheckMissingValidation(project);
             output.WriteLine("PASS 验证集缺少已确认框时正常返回提示，不抛异常");
+            CheckModelMetadata(directory, Path.Combine(directory, "sample-input"));
+            output.WriteLine("PASS 模型元数据读取、类别映射推断与批量图片枚举");
+            CheckVerificationRun(directory);
+            output.WriteLine("PASS 训练模型遍历图片判定 OK/NG 并保存标注结果图");
             string? python = Environment.GetEnvironmentVariable("VISION_TRAINING_PYTHON");
             if (!string.IsNullOrWhiteSpace(python))
             {
@@ -28,7 +32,8 @@ internal static class TrainingCheck
                 output.WriteLine($"PASS 真实 YOLOv8 训练和 ONNX 导出：{model}");
             }
             using TrainingForm form = new();
-            CheckWindow(form, project, directory);
+            CheckWindow(form, project, directory,
+                Path.Combine(directory, "verify-check", "fixture.onnx"));
             output.WriteLine("PASS WinForms 标注窗口已渲染");
             return 0;
         }
@@ -113,6 +118,71 @@ internal static class TrainingCheck
         }
     }
 
+    private static void CheckModelMetadata(string directory, string samples)
+    {
+        string model = Path.Combine(directory, "meta-check", "best.onnx");
+        Directory.CreateDirectory(Path.GetDirectoryName(model)!);
+        File.WriteAllBytes(model, [1, 2, 3]);
+        File.WriteAllText(Path.ChangeExtension(model, ".json"),
+            """{"image_size": 640, "classes": {"0": "合格", "1": "不合格", "2": "划伤"}}""");
+        ModelInfo info = ModelMetadata.Load(model);
+        Require(info.Width == 640 && info.Height == 640, "模型输入尺寸");
+        Require(info.Classes.SequenceEqual(["合格", "不合格", "划伤"]), "类别顺序");
+        string[] mapping = ModelMetadata.InferMapping(info.Classes);
+        Require(mapping.SequenceEqual(["OK", "NG", "IGNORE"]), "类别映射推断");
+        using ModelInspector inspector = new(info, mapping, samples,
+            Path.Combine(directory, "verify-out"));
+        Require(inspector.EnumerateImages(samples).Count == 13, "批量图片枚举");
+    }
+
+    private const string FIXTURE_ONNX =
+        "CAg6hgMKJAoGcGl4ZWxzEgdhdmVyYWdlIhFHbG9iYWxBdmVyYWdlUG9vbAo6CgdhdmVyYWdlCgd3ZWln"
+        + "aHRzCgRiaWFzEgNib3giBENvbnYqFQoMa2VybmVsX3NoYXBlQAFAAaABBwogCgNib3gKBXNoYXBlEglk"
+        + "ZXRlY3Rpb24iB1Jlc2hhcGUSEVZpc2lvbllvbG9GaXh0dXJlKl0IBggDCAEIARABQgd3ZWlnaHRzSkg"
+        + "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAA"
+        + "AAAAAAAAAAAAgD8qJAgGEAFCBGJpYXNKGAAAgEEAAIBBAACAQQAAgEEAAAAAAAAAAColCAMQB0IFc2hh"
+        + "cGVKGAEAAAAAAAAABgAAAAAAAAABAAAAAAAAAFogCgZwaXhlbHMSFgoUCAESEAoCCAEKAggDCgIIIAoC"
+        + "CCBiHwoJZGV0ZWN0aW9uEhIKEAgBEgwKAggBCgIIBgoCCAFCAhAN";
+
+    private static void CheckVerificationRun(string directory)
+    {
+        string model_dir = Path.Combine(directory, "verify-check");
+        Directory.CreateDirectory(model_dir);
+        string model = Path.Combine(model_dir, "fixture.onnx");
+        File.WriteAllBytes(model, Convert.FromBase64String(FIXTURE_ONNX));
+        File.WriteAllText(Path.Combine(model_dir, "fixture.json"),
+            """{"image_size": 32, "classes": {"0": "OK", "1": "NG"}}""");
+        ModelInfo info = ModelMetadata.Load(model);
+        string output = Path.Combine(model_dir, "output");
+        CheckImages(info, model_dir, output);
+    }
+
+    private static void CheckImages(ModelInfo info, string model_dir, string output)
+    {
+        string samples = Path.Combine(model_dir, "images");
+        Directory.CreateDirectory(samples);
+        WriteColorImage(Path.Combine(samples, "ok.png"), Color.Red);
+        WriteColorImage(Path.Combine(samples, "ng.png"), Color.Blue);
+        using ModelInspector inspector = new(info, ModelMetadata.InferMapping(info.Classes),
+            samples, output);
+        List<VerifyItem> items = new();
+        VerifySummary summary = inspector.Run(inspector.EnumerateImages(samples),
+            new Collect(items), true, CancellationToken.None);
+        Require(summary.Total == 2 && summary.Ok == 1 && summary.Ng == 1 && summary.Errors == 0,
+            "批量判定统计");
+        Require(items.Count == 2, "逐张回调");
+        Require(File.Exists(Path.Combine(output, "OK", "ok.png.png")), "OK 结果图");
+        Require(File.Exists(Path.Combine(output, "NG", "ng.png.png")), "NG 结果图");
+    }
+
+    private static void WriteColorImage(string path, Color color)
+    {
+        using Bitmap image = new(48, 48);
+        using Graphics graphics = Graphics.FromImage(image);
+        graphics.Clear(color);
+        image.Save(path, ImageFormat.Png);
+    }
+
     private static void WriteSample(string path, int seed)
     {
         const int SIDE = 128;
@@ -128,7 +198,8 @@ internal static class TrainingCheck
         image.Save(path, ImageFormat.Png);
     }
 
-    private static void CheckWindow(TrainingForm form, LabelProject project, string directory)
+    private static void CheckWindow(TrainingForm form, LabelProject project, string directory,
+        string model_path)
     {
         form.ShowInTaskbar = false;
         form.StartPosition = FormStartPosition.Manual;
@@ -145,6 +216,11 @@ internal static class TrainingCheck
         Application.DoEvents();
         form.DrawToBitmap(screenshot, new Rectangle(Point.Empty, screenshot.Size));
         screenshot.Save(Path.Combine(directory, "training.png"), ImageFormat.Png);
+        form.ShowModelForCheck(model_path);
+        tabs.SelectedIndex = 2;
+        Application.DoEvents();
+        form.DrawToBitmap(screenshot, new Rectangle(Point.Empty, screenshot.Size));
+        screenshot.Save(Path.Combine(directory, "verification.png"), ImageFormat.Png);
         form.Close();
     }
 
@@ -159,5 +235,10 @@ internal static class TrainingCheck
         {
             lock (output) output.WriteLine(value);
         }
+    }
+
+    private sealed class Collect(List<VerifyItem> items) : IProgress<VerifyItem>
+    {
+        public void Report(VerifyItem item) => items.Add(item);
     }
 }
