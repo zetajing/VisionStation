@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Vision.Training;
 
@@ -9,6 +10,7 @@ internal static class TrainingRunner
 {
     private const string PYTHON_NAME = "python.exe";
     private const string TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu";
+    private static readonly Regex ANSI_SEQUENCE = new(@"\x1B\[[0-?]*[ -/]*[@-~]");
     private static readonly string ENVIRONMENT = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VisionTraining", "venv");
@@ -44,6 +46,7 @@ internal static class TrainingRunner
         string runs = Path.Combine(project_root, "runs");
         string output = Path.Combine(runs, Path.GetFileName(dataset.Directory));
         Directory.CreateDirectory(output);
+        PrepareTrainingFonts(runs);
         await RunAsync(python, ["-I", "-X", "utf8", "-c", "import ultralytics, onnx"],
             runs, feedback, token);
         string driver = Path.Combine(AppContext.BaseDirectory, "train_yolo.py");
@@ -61,11 +64,28 @@ internal static class TrainingRunner
     }
 
     private static string GetModelPath(string run) =>
-        Path.Combine(run, "model", "weights", "best.onnx");
+        Path.Combine(run, "inspection", "weights", "best.onnx");
 
     private static bool HasModelFiles(string path) =>
         File.Exists(path) && new FileInfo(path).Length > 0
         && File.Exists(Path.ChangeExtension(path, ".json"));
+
+    private static void PrepareTrainingFonts(string folder)
+    {
+        // Ultralytics 检查数据集时会向外网下载字体。优先使用 Windows 已安装的字体。
+        string cache = Path.Combine(folder, "settings", "Ultralytics");
+        Directory.CreateDirectory(cache);
+        string fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        CopyFontIfPresent(Path.Combine(fonts, "arial.ttf"), Path.Combine(cache, "Arial.ttf"));
+        string chinese_font = Path.Combine(fonts, "msyh.ttc");
+        if (!File.Exists(chinese_font)) chinese_font = Path.Combine(fonts, "simsun.ttc");
+        CopyFontIfPresent(chinese_font, Path.Combine(cache, "Arial.Unicode.ttf"));
+    }
+
+    private static void CopyFontIfPresent(string source, string destination)
+    {
+        if (File.Exists(source) && !File.Exists(destination)) File.Copy(source, destination);
+    }
 
     private static async Task RunAsync(string python, string[] arguments, string folder,
         IProgress<string> feedback, CancellationToken token)
@@ -102,13 +122,17 @@ internal static class TrainingRunner
     {
         ProcessStartInfo start = new(python)
         {
-            WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = folder,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
             StandardOutputEncoding = System.Text.Encoding.UTF8,
             StandardErrorEncoding = System.Text.Encoding.UTF8
         };
         foreach (string argument in arguments) start.ArgumentList.Add(argument);
         start.Environment["YOLO_CONFIG_DIR"] = Path.Combine(folder, "settings");
+        start.Environment["MPLCONFIGDIR"] = Path.Combine(folder, "settings", "matplotlib");
         return start;
     }
 
@@ -117,8 +141,8 @@ internal static class TrainingRunner
         string? line;
         while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) is not null)
         {
-            if (!string.IsNullOrWhiteSpace(line))
-                feedback.Report(line);
+            string message = ANSI_SEQUENCE.Replace(line, "");
+            if (!string.IsNullOrWhiteSpace(message)) feedback.Report(message);
         }
     }
 }

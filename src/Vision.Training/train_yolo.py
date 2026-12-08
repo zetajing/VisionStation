@@ -2,15 +2,18 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 
+import matplotlib
 import onnx
 import torch
+from matplotlib import font_manager
 from onnxslim import slim
 from ultralytics import YOLO, settings
 
 BASE_MODEL = "yolov8n.pt"
-RUN_NAME = "model"
+RUN_NAME = "inspection"
 EXPORT_OPSET = 13
 
 
@@ -27,6 +30,7 @@ def read_options():
 
 def train_model(options):
     settings.update({"sync": False, "hub": False})
+    configure_plot_font()
     print("Starting YOLOv8 detection training", flush=True)
     model = YOLO(BASE_MODEL)
     model.train(
@@ -43,10 +47,20 @@ def train_model(options):
         fliplr=0.0,
         flipud=0.0,
     )
-    weights = options.output / RUN_NAME / "weights" / "best.pt"
+    weights = Path(model.trainer.best)
     if not weights.is_file():
         raise RuntimeError("Training completed without best.pt")
     return weights
+
+
+def configure_plot_font():
+    cache = os.getenv("YOLO_CONFIG_DIR")
+    if not cache:
+        return
+    font = Path(cache) / "Ultralytics" / "Arial.Unicode.ttf"
+    if font.is_file():
+        font_manager.fontManager.addfont(font)
+        matplotlib.rcParams["font.family"] = font_manager.FontProperties(fname=font).get_name()
 
 
 def export_model(weights, size):

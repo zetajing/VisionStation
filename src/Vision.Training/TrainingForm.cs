@@ -351,6 +351,7 @@ internal sealed partial class TrainingForm : Form
                     : "请先画框，或点“无目标并下一张”。");
             image.IsReviewed = true;
             SaveCurrentImage();
+            status.Text = is_negative ? "已确认当前图片无目标。" : "已确认当前图片的标注。";
             MoveImage(1);
         });
     }
