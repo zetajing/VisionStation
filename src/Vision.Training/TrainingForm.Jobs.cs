@@ -2,15 +2,7 @@ namespace Vision.Training;
 
 internal sealed partial class TrainingForm
 {
-    private static string FindPython()
-    {
-        if (File.Exists(TrainingRunner.ManagedPython))
-            return TrainingRunner.ManagedPython;
-        string app_data = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string local = Path.Combine(app_data,
-            "Programs", "Python", "Python312", "python.exe");
-        return File.Exists(local) ? local : "python";
-    }
+    private static string FindPython() => TrainingRunner.ResolvePython("") ?? "";
 
     private void SelectPython()
     {
@@ -28,12 +20,8 @@ internal sealed partial class TrainingForm
     private async Task PrepareTrainingAsync()
     {
         if (project is not LabelProject current || operation is not null) return;
-        string interpreter = python.Text.Trim();
-        if (interpreter.Length == 0)
-        {
-            ShowOperationNotice("请先选择 Python。");
-            return;
-        }
+        string? interpreter = CheckPythonPath();
+        if (interpreter is null) return;
         await RunOperationAsync(async (progress, token) =>
         {
             status.Text = "正在准备 Python 训练环境。";
@@ -59,14 +47,8 @@ internal sealed partial class TrainingForm
     private async Task TrainAsync()
     {
         if (project is not LabelProject current || operation is not null) return;
-        string interpreter = python.Text.Trim();
         TrainOptions options = new((int)size.Value, (int)epochs.Value, (int)batch.Value,
             device.SelectedIndex == 1);
-        if (interpreter.Length == 0)
-        {
-            ShowOperationNotice("请选择 Python 解释器。");
-            return;
-        }
         if (options.ImageSize % 32 != 0)
         {
             ShowOperationNotice("输入尺寸须是 32 的倍数。");
@@ -74,6 +56,8 @@ internal sealed partial class TrainingForm
         }
         DatasetPlan? plan = PrepareDataset(current);
         if (plan is null) return;
+        string? interpreter = CheckPythonPath();
+        if (interpreter is null) return;
         await RunOperationAsync(async (progress, token) =>
         {
             status.Text = "正在导出数据集并启动训练。";
@@ -83,6 +67,18 @@ internal sealed partial class TrainingForm
                 options, progress, token);
             status.Text = "训练和 ONNX 导出完成。";
         });
+    }
+
+    private string? CheckPythonPath()
+    {
+        string? interpreter = TrainingRunner.ResolvePython(python.Text);
+        if (interpreter is not null)
+        {
+            python.Text = interpreter;
+            return interpreter;
+        }
+        ShowOperationNotice($"没有找到可用的 Python 解释器。{TrainingRunner.PYTHON_SETUP_HINT}");
+        return null;
     }
 
     private DatasetPlan? PrepareDataset(LabelProject current)

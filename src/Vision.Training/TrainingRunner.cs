@@ -9,12 +9,46 @@ internal sealed record TrainOptions(int ImageSize, int Epochs, int Batch, bool U
 internal static class TrainingRunner
 {
     private const string PYTHON_NAME = "python.exe";
+    private const int PYTHON_NOT_FOUND = 9009;
+    internal const string PYTHON_SETUP_HINT =
+        "请安装 Python 3.12，点击“选择 Python”选中 python.exe，再点“安装训练依赖”。";
     private const string TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu";
     private static readonly Regex ANSI_SEQUENCE = new(@"\x1B\[[0-?]*[ -/]*[@-~]");
     private static readonly string ENVIRONMENT = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "VisionTraining", "venv");
     internal static string ManagedPython => Path.Combine(ENVIRONMENT, "Scripts", PYTHON_NAME);
+
+    public static string? ResolvePython(string input)
+    {
+        string configured = input.Trim().Trim('"');
+        if (configured.Length > 0 && !configured.Equals("python", StringComparison.OrdinalIgnoreCase)
+            && !configured.Equals(PYTHON_NAME, StringComparison.OrdinalIgnoreCase))
+            return IsPythonFile(configured) ? configured : null;
+
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string program_files = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string[] standard =
+        [
+            ManagedPython,
+            Path.Combine(local, "Programs", "Python", "Python312", PYTHON_NAME),
+            Path.Combine(program_files, "Python312", PYTHON_NAME)
+        ];
+        string[] search_paths = (Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        IEnumerable<string> path_candidates = search_paths.Select(path =>
+            Path.Combine(path.Trim().Trim('"'), PYTHON_NAME));
+        return standard.Concat(path_candidates).FirstOrDefault(IsPythonFile);
+    }
+
+    private static bool IsPythonFile(string path)
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string aliases = Path.Combine(local, "Microsoft", "WindowsApps") + Path.DirectorySeparatorChar;
+        // 商店的占位程序名也叫 python.exe，但没安装解释器时会返回 9009。
+        return Path.IsPathFullyQualified(path) && File.Exists(path)
+            && !Path.GetFullPath(path).StartsWith(aliases, StringComparison.OrdinalIgnoreCase);
+    }
 
     public static string? FindLatestModel(string project_root)
     {
@@ -27,6 +61,7 @@ internal static class TrainingRunner
     public static async Task PrepareAsync(string python, string work_dir,
         IProgress<string> feedback, CancellationToken token)
     {
+        feedback.Report($"Python 安装来源：{python}");
         if (!File.Exists(ManagedPython))
         {
             await RunAsync(python, ["-I", "-m", "venv", ENVIRONMENT], work_dir, feedback, token);
@@ -47,8 +82,9 @@ internal static class TrainingRunner
         string output = Path.Combine(runs, Path.GetFileName(dataset.Directory));
         Directory.CreateDirectory(output);
         PrepareTrainingFonts(runs);
-        await RunAsync(python, ["-I", "-X", "utf8", "-c", "import ultralytics, onnx"],
-            runs, feedback, token);
+        feedback.Report($"训练使用的 Python：{python}");
+        await RunAsync(python, ["-I", "-X", "utf8", "-c", "import ultralytics, onnx, onnxslim"],
+            runs, feedback, token, "训练依赖检查失败，请查看日志或点“安装训练依赖”。");
         string driver = Path.Combine(AppContext.BaseDirectory, "train_yolo.py");
         string source = dataset.Manifest;
         string size = options.ImageSize.ToString(CultureInfo.InvariantCulture);
@@ -88,7 +124,7 @@ internal static class TrainingRunner
     }
 
     private static async Task RunAsync(string python, string[] arguments, string folder,
-        IProgress<string> feedback, CancellationToken token)
+        IProgress<string> feedback, CancellationToken token, string? failure_hint = null)
     {
         token.ThrowIfCancellationRequested();
         using Process process = new() { StartInfo = CreateStartInfo(python, arguments, folder) };
@@ -113,8 +149,13 @@ internal static class TrainingRunner
             throw;
         }
         await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException($"Python 退出码 {process.ExitCode}，请查看训练日志。");
+        if (process.ExitCode == 0) return;
+        feedback.Report($"Python 退出码：{process.ExitCode}");
+        if (process.ExitCode == PYTHON_NOT_FOUND)
+            throw new InvalidOperationException(
+                $"Python 启动失败（{PYTHON_NOT_FOUND}）。{PYTHON_SETUP_HINT}");
+        throw new InvalidOperationException(failure_hint
+            ?? $"Python 退出码 {process.ExitCode}，请查看训练日志。");
     }
 
     private static ProcessStartInfo CreateStartInfo(string python, string[] arguments,

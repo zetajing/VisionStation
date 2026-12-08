@@ -11,6 +11,8 @@ internal static class TrainingCheck
         using StreamWriter output = new(report) { AutoFlush = true };
         try
         {
+            CheckPythonResolution(directory);
+            output.WriteLine("PASS 排除 Windows 商店占位程序并优先选择训练专用 Python");
             LabelProject project = MakeProject(directory);
             DatasetExport dataset = CheckExport(project);
             output.WriteLine("PASS 标注自动保存、排除未确认图、训练/验证分组及 YOLO 标签");
@@ -35,6 +37,18 @@ internal static class TrainingCheck
             output.WriteLine(error);
             return 1;
         }
+    }
+
+    private static void CheckPythonResolution(string directory)
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string alias = Path.Combine(local, "Microsoft", "WindowsApps", "python.exe");
+        Require(TrainingRunner.ResolvePython(alias) is null, "不选 Windows Store 占位 Python");
+        string missing = Path.Combine(directory, "missing-interpreter", "python.exe");
+        Require(TrainingRunner.ResolvePython(missing) is null, "解释器文件必须存在");
+        if (File.Exists(TrainingRunner.ManagedPython))
+            Require(TrainingRunner.ResolvePython("python") == TrainingRunner.ManagedPython,
+                "专用 Python 应当优先于 PATH");
     }
 
     private static LabelProject MakeProject(string directory)
