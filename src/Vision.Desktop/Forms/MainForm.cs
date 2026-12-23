@@ -150,6 +150,7 @@ public partial class MainForm : Form
         content.SuspendLayout();
         if (selected != devicesPage) devicesPage.StopPreview();
         content.Controls.Clear();
+        selected.Dock = DockStyle.Fill;
         content.Controls.Add(selected);
         content.ResumeLayout(true);
         pageTitle.Text = name;
