@@ -12,11 +12,14 @@ namespace Vision.Tests;
 
 public sealed class PlcNetworkTests : IDisposable
 {
-    private readonly AppPaths paths = new(Directory.CreateTempSubdirectory("vision-net-").FullName);
+    private readonly TempDirectory temp = TempDirectory.Create();
+    private readonly AppPaths paths;
     private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(25));
     private Task? register_loop;
     private int capture_count;
     private int capture_delay;
+
+    public PlcNetworkTests() => paths = new AppPaths(temp.Path);
 
     [TestCase(Network = true)]
     public async Task TcpHandlesSplitFramesReconnectAndWrongAck()
@@ -103,7 +106,7 @@ public sealed class PlcNetworkTests : IDisposable
     public async Task S7ExchangesDbWordsWithTotalSnap7Simulator()
     {
         string executable = Environment.GetEnvironmentVariable("VISION_TEST_SNAP7")
-            ?? throw new InvalidOperationException("请设置 VISION_TEST_SNAP7 为 total 的模拟器 EXE。");
+            ?? throw new InvalidOperationException("请设置 VISION_TEST_SNAP7 为 InduLink 的 Snap7 模拟器 EXE。");
         using Process simulator = StartSnap7(executable);
         try
         {
@@ -214,6 +217,6 @@ public sealed class PlcNetworkTests : IDisposable
     {
         timeout.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        Directory.Delete(paths.Root, recursive: true);
+        temp.Dispose();
     }
 }

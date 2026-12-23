@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <InduLinkDir Condition="'$(InduLinkDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\total\InduLink\bin\Release\net8.0</InduLinkDir>
+    <InduLinkDir Condition="'$(InduLinkDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\Indulink\InduLink\bin\Release\net8.0</InduLinkDir>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Vision.Core/Vision.Core.csproj" />
@@ -12,6 +12,7 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <Reference Include="InduLink.Abstractions" HintPath="$(InduLinkDir)\InduLink.Abstractions.dll" Private="true" />
+    <Reference Include="InduLink.Core" HintPath="$(InduLinkDir)\InduLink.Core.dll" Private="true" />
     <Reference Include="InduLink.Runtime" HintPath="$(InduLinkDir)\InduLink.Runtime.dll" Private="true" />
     <Reference Include="InduLink.Protocols.Common" HintPath="$(InduLinkDir)\InduLink.Protocols.Common.dll" Private="true" />
     <Reference Include="InduLink.Protocols.S7" HintPath="$(InduLinkDir)\InduLink.Protocols.S7.dll" Private="true" />
@@ -20,6 +21,6 @@
   </ItemGroup>
   <Target Name="CheckInduLink" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(InduLinkDir)\InduLink.Transport.dll')"
-      Text="未找到 total 的 Release DLL。请构建 total 或设置 -p:InduLinkDir=...。" />
+      Text="未找到 InduLink 的 Release DLL（预期 $(InduLinkDir)）。请构建 InduLink 或设置 -p:InduLinkDir=...。" />
   </Target>
 </Project>

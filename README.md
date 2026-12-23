@@ -1,6 +1,6 @@
 # VisionStation 工业视觉软件
 
-VisionStation 是 Windows x64 工业视觉工位。支持海康 MVS 软触发、离线测图、可切换算法配方、SQLite 追溯，以及通过 `total` 的 DLL 接入自定义 TCP、S7 或 Modbus TCP。
+VisionStation 是 Windows x64 工业视觉工位。支持海康 MVS 软触发、离线测图、可切换算法配方、SQLite 追溯，以及通过 `InduLink` 的 DLL 接入自定义 TCP、S7 或 Modbus TCP。
 
 每个工位配置一种 PLC 协议。主程序启动为离线状态，可先用图片调试。真实相机型号、PLC 点表与生产模型需要现场确认后验收。
 
@@ -22,7 +22,7 @@ VisionStation 是 Windows x64 工业视觉工位。支持海康 MVS 软触发、
 
 - Windows x64。
 - 正式发布使用 .NET 10 SDK。现有 .NET 9 SDK 可以编译 `net8.0` 兼容调试目标。
-- 先构建 `total` 的 Release 输出。工程默认引用同级目录 `total\InduLink\bin\Release\net8.0`，也可通过 `-p:InduLinkDir=...` 指定同一版本的 DLL 目录。发布后无需保留 `total` 工程。
+- 先构建 `InduLink` 的 Release 输出。工程默认引用同级目录 `Indulink\InduLink\bin\Release\net8.0`，也可通过 `-p:InduLinkDir=...` 指定同一版本的 DLL 目录。发布后无需保留 `InduLink` 工程。
 
 依赖固定为 OpenCvSharp4 4.13.0.20260627、Microsoft.Data.Sqlite 10.0.12；OpenCV Windows 原生库在桌面工程和测试工程中引用。首次还原会下载原生依赖，耗时取决于网络。
 
