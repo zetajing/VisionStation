@@ -37,6 +37,8 @@ dotnet build VisionStation.sln -c Release
 dotnet run --project src/Vision.Desktop -c Release
 ```
 
+Windows 上构建和发布桌面程序时，项目会调用系统自带的 `icacls.exe`，将生成的 `VisionStation.exe` 设为中等完整性，避免从低完整性目录继承写入限制而无法创建 `results.db`。此步骤只处理生成的 EXE，不修改数据目录。若系统策略禁止设置完整性级别，构建会报错。解压或复制到其他目录后，文件的完整性标记可能随目标目录改变。
+
 首次启动自动生成三张合成示例图和默认配方：
 
 1. 生产页点击“示例 OK”，再点击“手动检测”：得到 3 个目标和 OK。

@@ -22,4 +22,18 @@
     <ProjectReference Include="../Vision.Algorithms/Vision.Algorithms.csproj" />
     <ProjectReference Include="../Vision.Infrastructure/Vision.Infrastructure.csproj" />
   </ItemGroup>
+  <!-- 低完整性目录会让新生成的 EXE 无法写入 LocalAppData。只设置桌面程序入口，不修改目录权限。 -->
+  <Target Name="SetDesktopBuildIntegrity" AfterTargets="Build"
+          Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true' and '$(UseAppHost)' == 'true'">
+    <Exec WorkingDirectory="$(TargetDir)"
+          Command="&quot;$(SystemRoot)\System32\icacls.exe&quot; &quot;$(AssemblyName).exe&quot; /setintegritylevel M"
+          StandardOutputImportance="Low" />
+  </Target>
+  <!-- 发布目录可能位于另一个低完整性目录，复制后的入口需要单独设置。 -->
+  <Target Name="SetDesktopPublishIntegrity" AfterTargets="Publish"
+          Condition="'$(OS)' == 'Windows_NT' and '$(UseAppHost)' == 'true'">
+    <Exec WorkingDirectory="$(PublishDir)"
+          Command="&quot;$(SystemRoot)\System32\icacls.exe&quot; &quot;$(AssemblyName).exe&quot; /setintegritylevel M"
+          StandardOutputImportance="Low" />
+  </Target>
 </Project>
