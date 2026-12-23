@@ -15,8 +15,8 @@ public partial class MainForm : Form
     private readonly HistoryPage historyPage = null!;
     private readonly LogPage logPage = null!;
     private readonly DevicesPage devicesPage = null!;
-    private readonly InformationPage calibrationPage = null!;
-    private readonly InformationPage systemPage = null!;
+    private readonly CalibrationPage calibrationPage = null!;
+    private readonly SystemSettingsPage systemPage = null!;
     private readonly List<Button> navigationButtons = new();
     private readonly TaskCompletionSource initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CancellationTokenSource? inspectionCancellation;
@@ -371,27 +371,15 @@ public partial class MainForm : Form
         ShowPage("生产运行");
     }
 
-    private static InformationPage CreateCalibrationPage()
+    private static CalibrationPage CreateCalibrationPage()
     {
-        return new InformationPage("当前版本仅提供像素区域与数量检测，尚未实现毫米测量或标定。", new[]
-        {
-            ("当前单位", "ROI 坐标为原图像素；面积为外轮廓面积 px²，包含内孔包围的区域。数量为筛选后的外轮廓个数。"),
-            ("下一阶段", "接入标定数据、独立参考尺寸验证、直线/圆拟合，再增加孔距、宽度等测量工具。"),
-            ("验收内容", "需要在实际光学与安装条件下检查偏差、重复性、重新放置以及视野位置变化。当前合成图像只用于验证软件流程。")
-        });
+        return new CalibrationPage();
     }
 
-    private InformationPage CreateSystemPage()
+    private SystemSettingsPage CreateSystemPage()
     {
-        InformationPage page = new("VisionStation · 工业视觉检测", new[]
-        {
-            ("运行数据目录", services.Paths.Root),
-            ("存图", "原图和结果图按 OK、NG 和日期存放。历史记录页可以直接打开存图目录。"),
-            ("配方", "发布版本单独保存。重启时恢复上次明确启用的版本。"),
-            ("用户与权限 · 待实现", "当前没有账户登录和权限校验，所有操作面向开发调试。生产部署前需接入用户、角色和审计。"),
-            ("设备与联机", "进入相机与设备页设置海康相机及 PLC。程序启动为离线状态。")
-        });
-        page.AddOpenDirectoryButton(services.Paths.Root);
+        SystemSettingsPage page = new();
+        page.SetDataDirectory(services.Paths.Root);
         return page;
     }
 

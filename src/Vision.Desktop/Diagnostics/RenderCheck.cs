@@ -26,6 +26,8 @@ internal static class RenderCheck
                 Save(form, "检测调试", new Size(1280, 800), outputDirectory, "debug-1280.png");
                 Save(form, "历史记录", new Size(1280, 800), outputDirectory, "history-1280.png");
                 Save(form, "相机与设备", new Size(1280, 800), outputDirectory, "devices-1280.png");
+                Save(form, "标定管理", new Size(1280, 800), outputDirectory, "calibration-1280.png");
+                Save(form, "系统设置", new Size(1280, 800), outputDirectory, "system-1280.png");
 
                 // 发布与启用分离；此处验证发布不会偷偷修改正在使用的配方。
                 int activeVersion = services.ActiveRecipe.Version;

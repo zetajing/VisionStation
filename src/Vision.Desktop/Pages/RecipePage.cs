@@ -1,50 +1,26 @@
 using System.Security.Cryptography;
 using Vision.Core.Models;
-using Vision.Desktop.Controls;
 
 namespace Vision.Desktop.Pages;
 
 /// <summary>编辑草稿、发布新版本、显式启用三个动作分别处理。</summary>
-public sealed class RecipePage : UserControl
+public partial class RecipePage : UserControl
 {
-    private readonly ApplicationServices services;
-    private readonly ListBox recipeList = new() { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None };
-    private readonly PropertyGrid editor = new() { Dock = DockStyle.Fill, ToolbarVisible = false, HelpVisible = true };
-    private readonly Label message = UiStyle.TextLabel("修改的是草稿，发布和启用后才影响生产。", 9);
-    private readonly Button publishButton;
-    private readonly Button activateButton;
+    private readonly ApplicationServices services = null!;
     private List<InspectionRecipe> recipes = new();
 
     public event Action<InspectionRecipe>? RecipeActivated;
     public event Action<Exception>? Failed;
 
-    public RecipePage(ApplicationServices services)
+    /// <summary>无参构造函数供 WinForms Designer 编辑界面布局。</summary>
+    public RecipePage()
+    {
+        InitializeComponent();
+    }
+
+    public RecipePage(ApplicationServices services) : this()
     {
         this.services = services;
-        Dock = DockStyle.Fill;
-        TableLayoutPanel root = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3 };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 90));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
-        FlowLayoutPanel actions = new() { Dock = DockStyle.Fill };
-        actions.Controls.Add(UiStyle.Button("刷新列表", async (_, _) => await RefreshSafelyAsync()));
-        actions.Controls.Add(UiStyle.Button("复制为新产品", (_, _) => CopyAsNewRecipe()));
-        actions.Controls.Add(UiStyle.Button("导入 ONNX", async (_, _) => await ImportModelAsync()));
-        publishButton = UiStyle.Button("发布新版本", async (_, _) => await PublishAsync(), true);
-        activateButton = UiStyle.Button("启用选中版本", (_, _) => ActivateSelected());
-        actions.Controls.Add(publishButton);
-        actions.Controls.Add(activateButton);
-        root.Controls.Add(actions, 0, 0);
-        root.SetColumnSpan(actions, 2);
-        root.Controls.Add(recipeList, 0, 1);
-        editor.Margin = new Padding(12, 0, 0, 0);
-        root.Controls.Add(editor, 1, 1);
-        message.Dock = DockStyle.Fill;
-        root.Controls.Add(message, 0, 2);
-        root.SetColumnSpan(message, 2);
-        Controls.Add(root);
         recipeList.SelectedIndexChanged += (_, _) => LoadSelectedDraft();
         editor.PropertyValueChanged += (_, _) => message.Text = "草稿已修改；当前生产配方未改变。发布后再启用。";
     }

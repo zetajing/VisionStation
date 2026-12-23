@@ -1,68 +1,36 @@
 using Vision.Core.Models;
-using Vision.Desktop.Controls;
 using Vision.Infrastructure.Devices;
 
 namespace Vision.Desktop.Pages;
 
-public sealed class DevicesPage : UserControl
+/// <summary>相机与设备页只负责显示设置和发送操作意图，设备通讯由服务完成。</summary>
+public partial class DevicesPage : UserControl
 {
-    private readonly ApplicationServices services;
-    private readonly PropertyGrid editor = new() { Dock = DockStyle.Fill, ToolbarVisible = false };
-    private readonly ImageViewer viewer = new() { EmptyText = "搜索相机并选择序列号后，可实时预览" };
-    private readonly ComboBox cameras = new()
-    {
-        DropDownStyle = ComboBoxStyle.DropDownList,
-        Width = 180
-    };
-    private readonly Label status = UiStyle.TextLabel("离线", 10, true);
-    private readonly Button start_button;
-    private readonly Button stop_button;
-    private readonly Button preview_button;
-    private readonly Button save_button;
-    private readonly Button scan_button;
-    private readonly Button manual_button;
+    private readonly ApplicationServices services = null!;
     private CancellationTokenSource? preview_stop;
     private bool is_working;
 
     public event Action<InspectionRun>? ManualCompleted;
     public event Action<Exception>? Failed;
 
-    public DevicesPage(ApplicationServices services)
+    /// <summary>无参构造函数供 WinForms Designer 编辑界面布局。</summary>
+    public DevicesPage()
     {
-        this.services = services;
-        Dock = DockStyle.Fill;
-        editor.SelectedObject = services.DeviceSettings;
-        cameras.SelectedIndexChanged += SelectCamera;
-        scan_button = UiStyle.Button("搜索相机", async (_, _) => await RunAsync(ScanAsync));
-        save_button = UiStyle.Button("保存设置", (_, _) => Save());
-        preview_button = UiStyle.Button("实时预览", async (_, _) => await TogglePreviewAsync());
-        manual_button = UiStyle.Button("拍照并检测", async (_, _) => await RunAsync(InspectAsync));
-        start_button = UiStyle.Button("开始联机", async (_, _) =>
-            await RunAsync(() => services.StartLiveAsync(GetDraft())), true);
-        stop_button = UiStyle.Button("停止联机", async (_, _) =>
-            await RunAsync(services.StopLiveAsync));
-        Controls.Add(BuildLayout());
-        RefreshButtons();
+        InitializeComponent();
     }
 
-    private Control BuildLayout()
+    public DevicesPage(ApplicationServices services) : this()
     {
-        TableLayoutPanel layout = new() { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 2 };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 345));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        FlowLayoutPanel actions = new() { Dock = DockStyle.Fill, AutoScroll = true };
-        actions.Controls.AddRange([scan_button, cameras, save_button, preview_button,
-            manual_button, start_button, stop_button]);
-        layout.Controls.Add(actions, 0, 0);
-        layout.SetColumnSpan(actions, 2);
-        layout.Controls.Add(editor, 0, 1);
-        layout.Controls.Add(viewer, 1, 1);
-        layout.Controls.Add(status, 0, 2);
-        layout.SetColumnSpan(status, 2);
-        return layout;
+        this.services = services;
+        editor.SelectedObject = services.DeviceSettings;
+        cameras.SelectedIndexChanged += SelectCamera;
+        scan_button.Click += async (_, _) => await RunAsync(ScanAsync);
+        save_button.Click += (_, _) => Save();
+        preview_button.Click += async (_, _) => await TogglePreviewAsync();
+        manual_button.Click += async (_, _) => await RunAsync(InspectAsync);
+        start_button.Click += async (_, _) => await RunAsync(() => services.StartLiveAsync(GetDraft()));
+        stop_button.Click += async (_, _) => await RunAsync(services.StopLiveAsync);
+        RefreshButtons();
     }
 
     private DeviceSettings Draft => (DeviceSettings)editor.SelectedObject!;

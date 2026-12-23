@@ -4,33 +4,16 @@ using Vision.Desktop.Controls;
 namespace Vision.Desktop.Pages;
 
 /// <summary>生产页只负责显示和发送操作意图，检测流程由工位控制器执行。</summary>
-public sealed class ProductionPage : UserControl
+public partial class ProductionPage : UserControl
 {
-    public ImageViewer Viewer { get; } = new();
-    private readonly Label verdictLabel = UiStyle.TextLabel("等待检测", 28, true);
-    private readonly Label detailLabel = UiStyle.TextLabel("加载示例或打开自己的图片。", 10);
-    private readonly Label recipeLabel = UiStyle.TextLabel("", 10, true);
-    private readonly Label requestLabel = UiStyle.TextLabel("尚无检测请求", 9);
-    private readonly Label countsLabel = UiStyle.TextLabel("本次会话  OK 0 / NG 0 / 异常 0", 10);
-    private readonly Label imageLabel = UiStyle.TextLabel("", 9);
-    private readonly CheckBox binaryCheck = new()
-    {
-        Text = "显示结果图", AutoSize = true, Checked = true, Margin = new Padding(4, 8, 0, 0)
-    };
-    private readonly Button openButton;
-    private readonly Button okButton;
-    private readonly Button ngButton;
-    private readonly Button runButton;
-    private readonly Button plcButton;
-    private readonly Button cancelButton;
-    private readonly Button acknowledgeButton;
-    private readonly Button resetButton;
     private ImageFrame? original;
     private ImageFrame? processed;
     private IReadOnlyList<DetectedRegion> regions = Array.Empty<DetectedRegion>();
     private int okCount;
     private int ngCount;
     private int errorCount;
+
+    public ImageViewer Viewer => viewer;
 
     public event Action? OpenRequested;
     public event Action<bool>? SampleRequested;
@@ -39,46 +22,18 @@ public sealed class ProductionPage : UserControl
     public event Action? AcknowledgeRequested;
     public event Action? ResetRequested;
 
+    /// <summary>无参构造函数供 WinForms Designer 编辑界面布局。</summary>
     public ProductionPage()
     {
-        Dock = DockStyle.Fill;
-        TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3 };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 275));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-        FlowLayoutPanel actions = new() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(0, 0, 0, 4) };
-        openButton = UiStyle.Button("打开图片", (_, _) => OpenRequested?.Invoke());
-        okButton = UiStyle.Button("示例 OK", (_, _) => SampleRequested?.Invoke(true));
-        ngButton = UiStyle.Button("示例 NG", (_, _) => SampleRequested?.Invoke(false));
-        runButton = UiStyle.Button("手动检测", (_, _) => RunRequested?.Invoke(false), true);
-        plcButton = UiStyle.Button("模拟 PLC 请求", (_, _) => RunRequested?.Invoke(true));
-        cancelButton = UiStyle.Button("取消检测", (_, _) => CancelRequested?.Invoke());
-        acknowledgeButton = UiStyle.Button("模拟 PLC 确认", (_, _) => AcknowledgeRequested?.Invoke());
-        resetButton = UiStyle.Button("故障复位", (_, _) => ResetRequested?.Invoke());
-        actions.Controls.AddRange(new Control[] { openButton, okButton, ngButton, runButton, plcButton, cancelButton, acknowledgeButton, resetButton, binaryCheck });
-        layout.Controls.Add(actions, 0, 0);
-        layout.SetColumnSpan(actions, 2);
-        layout.Controls.Add(Viewer, 0, 1);
-
-        FlowLayoutPanel summary = new()
-        {
-            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
-            BackColor = Color.White, Padding = new Padding(18), Margin = new Padding(12, 0, 0, 0), AutoScroll = true
-        };
-        foreach (Label label in new[] { recipeLabel, verdictLabel, detailLabel, requestLabel, countsLabel })
-        {
-            label.MaximumSize = new Size(225, 0);
-            label.Margin = new Padding(0, 0, 0, 20);
-            summary.Controls.Add(label);
-        }
-        layout.Controls.Add(summary, 1, 1);
-        imageLabel.Dock = DockStyle.Fill;
-        imageLabel.Text = "滚轮缩放 · 右键平移 · 双击适应窗口";
-        layout.Controls.Add(imageLabel, 0, 2);
-        layout.SetColumnSpan(imageLabel, 2);
-        Controls.Add(layout);
+        InitializeComponent();
+        openButton.Click += (_, _) => OpenRequested?.Invoke();
+        okButton.Click += (_, _) => SampleRequested?.Invoke(true);
+        ngButton.Click += (_, _) => SampleRequested?.Invoke(false);
+        runButton.Click += (_, _) => RunRequested?.Invoke(false);
+        plcButton.Click += (_, _) => RunRequested?.Invoke(true);
+        cancelButton.Click += (_, _) => CancelRequested?.Invoke();
+        acknowledgeButton.Click += (_, _) => AcknowledgeRequested?.Invoke();
+        resetButton.Click += (_, _) => ResetRequested?.Invoke();
         binaryCheck.CheckedChanged += (_, _) => RefreshImage();
         SetState(StationState.Ready);
     }

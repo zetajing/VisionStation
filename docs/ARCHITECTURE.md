@@ -9,7 +9,7 @@
 - Infrastructure 的文件图像与图片保存复用 Algorithms 的图像编解码；不存在循环项目依赖。
 - Desktop 在 `ApplicationServices` 中使用普通构造函数组装对象。
 - 自动检测由 TCP 或寄存器适配器调用 `PlcCycles`。该协调器将已受理序号和 SQLite 结果关联，负责重连回传与确认，取图和质量判定仍走 `InspectionStation`。
-- WinForms 主窗体保留独立 `.Designer.cs` 和无参设计构造函数。
+- WinForms 主窗体与 `Pages` 中的页面都保留独立 `.Designer.cs` 和无参设计构造函数，控件布局在 Visual Studio 设计器中编辑；业务事件和状态逻辑写在同名的 `.cs` 文件里。
 
 ## 工位规则
 

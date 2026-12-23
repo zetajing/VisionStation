@@ -23,6 +23,7 @@ VisionStation 是 Windows x64 工业视觉工位。支持海康 MVS 软触发、
 - Windows x64。
 - 正式发布使用 .NET 10 SDK。现有 .NET 9 SDK 可以编译 `net8.0` 兼容调试目标。
 - 先构建 `InduLink` 的 Release 输出。工程默认引用同级目录 `Indulink\InduLink\bin\Release\net8.0`，也可通过 `-p:InduLinkDir=...` 指定同一版本的 DLL 目录。发布后无需保留 `InduLink` 工程。
+- WinForms 页面和主窗体的控件布局在 Visual Studio 设计器中编辑，代码放在 `*.Designer.cs`，不要用构造函数动态创建界面。
 
 依赖固定为 OpenCvSharp4 4.13.0.20260627、Microsoft.Data.Sqlite 10.0.12；OpenCV Windows 原生库在桌面工程和测试工程中引用。首次还原会下载原生依赖，耗时取决于网络。
 
