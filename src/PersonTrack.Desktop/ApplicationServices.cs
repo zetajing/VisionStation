@@ -24,6 +24,16 @@ public sealed class ApplicationServices : IDisposable
     };
 
     public event Action<string>? StatusChanged;
+    internal event Action<string>? AiStatusChanged;
+    internal Task<bool> LocalAiStartup { get; set; } = Task.FromResult(true);
+    internal string AiStatus { get; private set; } = "AI 服务：未分析";
+
+    internal void ReportAiStatus(string message)
+    {
+        AiStatus = message;
+        AiStatusChanged?.Invoke(message);
+        ReportStatus(message);
+    }
 
     public PersonTrackPaths Paths { get; }
     public PersonTrackDatabase Database { get; }

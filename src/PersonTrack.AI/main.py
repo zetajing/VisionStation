@@ -15,7 +15,10 @@ import argparse
 import asyncio
 import logging
 import threading
+import time
 import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -30,7 +33,18 @@ LOGGER = logging.getLogger("persontrack.ai")
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_MODEL_PATH = BASE_DIR / "models" / "yolo11s.pt"
 
-app = FastAPI(title="PersonTrack AI Service", version="0.1.0")
+MODEL_LOAD_TIMEOUT_SECONDS = 180
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # 每个服务进程只提交一次加载任务，HTTP 线程在编译模型期间仍能响应健康检查。
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="model-loader") as executor:
+        manager.model_future = executor.submit(manager.load_model)
+        yield
+
+
+app = FastAPI(title="PersonTrack AI Service", version="0.1.0", lifespan=lifespan)
 
 
 class TaskRequest(BaseModel):
@@ -77,7 +91,10 @@ class AnalysisTask:
                 start_ms=self.request.startMs, end_ms=self.request.endMs,
                 tracker_config=self.request.trackerConfig,
             )
-            detector = self.manager.get_detector()
+            detector = self.manager.get_detector(self.stop_event)
+            if detector is None:
+                self.status = "stopped"
+                return
             analyzer = VideoAnalyzer(detector)
             for message in analyzer.analyze(self.request.source, settings, self.stop_event):
                 if self.stop_event.is_set():
@@ -99,25 +116,39 @@ class TaskManager:
         self.model_path = str(DEFAULT_MODEL_PATH)
         self.device = "auto"
         self._tasks: dict[str, AnalysisTask] = {}
-        self._detector = None
-        self._detector_lock = threading.Lock()
+        self.model_future: Future | None = None
 
-    def get_detector(self):
-        with self._detector_lock:
-            if self._detector is None:
-                # 候选框密集时 YOLO 才会用到 torchvision 的 NMS，提前加载避免播放中途停顿。
-                import torchvision  # noqa: F401
+    def load_model(self):
+        try:
+            if not Path(self.model_path).is_file():
+                raise FileNotFoundError(f"未找到模型：{self.model_path}")
+            import numpy as np
+            import torchvision  # noqa: F401 - 提前加载密集检测框的 NMS 依赖
 
-                from person_detector import PersonDetector
+            from person_detector import PersonDetector
 
-                self._detector = PersonDetector(self.model_path, device=self.device)
-            return self._detector
+            detector = PersonDetector(self.model_path, device=self.device)
+            # 按常见 16:9 录像预热检测和跟踪。空白帧不进入分析管线，不产生业务记录。
+            detector.track(np.zeros((360, 640, 3), dtype=np.uint8))
+            detector.reset_tracking()
+            LOGGER.info("模型预热完成：%s", detector.device_name)
+            return detector
+        except Exception:
+            LOGGER.exception("模型预热失败")
+            raise
 
-    def is_model_loaded(self) -> bool:
-        return self._detector is not None and self._detector.device != "pending"
-
-    def get_device_name(self) -> str:
-        return self._detector.device_name if self._detector is not None else "待分析"
+    def get_detector(self, stop_event: threading.Event):
+        future = self.model_future
+        if future is None:
+            raise RuntimeError("服务尚未启动模型加载")
+        deadline = time.monotonic() + MODEL_LOAD_TIMEOUT_SECONDS
+        while not future.done():
+            # 停止分析仅取消本次等待，不中断其他请求共用的模型初始化。
+            if stop_event.wait(0.1):
+                return None
+            if time.monotonic() >= deadline:
+                raise TimeoutError("等待模型加载超时")
+        return None if stop_event.is_set() else future.result()
 
     def create(self, request: TaskRequest, loop: asyncio.AbstractEventLoop) -> AnalysisTask:
         task = AnalysisTask(uuid.uuid4().hex, request, loop, self)
@@ -144,14 +175,19 @@ manager = TaskManager()
 
 @app.get("/health")
 def health() -> dict:
+    future = manager.model_future
+    finished = future is not None and future.done()
+    error = future.exception() if finished else None
+    loaded = finished and error is None
     return {
         "status": "ok",
         "service": "PersonTrack.AI",
         "version": "0.1.0",
         "modelPath": manager.model_path,
         "modelFileExists": Path(manager.model_path).is_file(),
-        "modelLoaded": manager.is_model_loaded(),
-        "inferenceDevice": manager.get_device_name(),
+        "modelLoaded": loaded,
+        "modelError": (str(error) or type(error).__name__) if error is not None else "",
+        "inferenceDevice": future.result().device_name if loaded else "",
         "identity": "Disabled",
     }
 

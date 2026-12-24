@@ -127,9 +127,11 @@ models/                    模型目录预留
 
 ## 推理设备与测速
 
-开始分析时自动尝试 CUDA、Intel GPU（OpenVINO）、CPU。CUDA 需要支持 CUDA 的 PyTorch 和驱动。
+启动 EXE 后，本地 AI 服务在后台加载模型，依次尝试 CUDA、Intel GPU（OpenVINO）、CPU。
+预热使用空白帧，完成后清空追踪状态，不打开视频源或写入业务数据。
+提前点击“开始分析”会等待预热完成，点击“停止分析”可取消等待。CUDA 需要支持 CUDA 的 PyTorch 和驱动。
 默认离线包使用 CPU 版 PyTorch，Intel GPU 由 OpenVINO 独立调用。首次编译可能需要几秒。
-监控页和 `/health` 的 `inferenceDevice` 显示首帧验证后的设备。GPU 探测或首帧推理失败时，
+监控页和 `/health` 的 `inferenceDevice` 显示预热验证后的设备。GPU 探测或预热失败时，
 自动模式会尝试下一设备。已输出轨迹后发生错误会报告任务失败，防止重置追踪 ID 引起重复计数。
 
 在项目根目录运行以下命令对比同一录像。计时包含解码、检测和追踪，排除桌面显示和数据库写入。

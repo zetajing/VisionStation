@@ -53,6 +53,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
     public MonitorPage(ApplicationServices services) : this()
     {
         this.services = services;
+        services.AiStatusChanged += OnAiStatusChanged;
         eventsGrid.DataSource = eventsTable;
         playTimer.Interval = 40;
         playTimer.Tick += PlayTimer_Tick;
@@ -69,11 +70,20 @@ public partial class MonitorPage : UserControl, IActivatablePage
         progressBar.Scroll += ProgressBar_Scroll;
         correctButton.Click += async (_, _) => await ShowOccupancyDialogAsync();
         eventsGrid.CellDoubleClick += EventsGrid_CellDoubleClick;
-        Disposed += (_, _) => StopAll();
+        Disposed += (_, _) =>
+        {
+            services.AiStatusChanged -= OnAiStatusChanged;
+            StopAll();
+        };
         RefreshCameraList();
     }
 
     public void OnActivated() => RefreshCameraList();
+
+    private void OnAiStatusChanged(string message)
+    {
+        if (!isDemoRunning && !IsDisposed) aiStatusLabel.Text = message;
+    }
 
     public void SetMode(bool is_live)
     {
@@ -336,6 +346,19 @@ public partial class MonitorPage : UserControl, IActivatablePage
         bool has_session_record = false;
         try
         {
+            if (services.Settings.AiServiceUrl.TrimEnd('/') == DesktopSettings.DEFAULT_AI_URL
+                && !services.LocalAiStartup.IsCompleted)
+            {
+                analysisProgressLabel.Text = "等待 AI 模型就绪，随后自动开始分析…";
+                if (!await services.LocalAiStartup.WaitAsync(cancellation_token))
+                {
+                    analysisProgressLabel.Text = "AI 启动失败，未开始分析";
+                    return;
+                }
+                // 等待预热的时间不计入本次录像分析和剩余时间估算。
+                analysisStartedAt = DateTime.Now;
+                session.StartedAt = DateTimeOffset.Now;
+            }
             // 先做健康检查：AI 服务未启动时给出明确指引，而不是只显示“目标计算机积极拒绝”。
             if (!await client.CheckHealthAsync(cancellation_token))
             {
@@ -359,7 +382,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
                 AnalysisFps = services.Settings.Tracking.AnalysisFps
             };
             activeTaskId = await client.StartTaskAsync(request, cancellation_token);
-            aiStatusLabel.Text = "AI 服务：正在加载模型";
+            aiStatusLabel.Text = "AI 服务：等待首帧结果";
             services.ReportStatus("分析中：" + currentSessionId);
             await foreach (PersonFrame frame in client.StreamFramesAsync(activeTaskId, cancellation_token))
             {
@@ -414,7 +437,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
             analysisCancellation?.Dispose();
             analysisCancellation = null;
             if (session.Status != "Completed" || session.FrameCount == 0)
-                aiStatusLabel.Text = "AI 服务：未分析";
+                aiStatusLabel.Text = services.AiStatus;
         }
     }
 

@@ -15,20 +15,25 @@ internal sealed class LocalAiService(ApplicationServices services) : IDisposable
     {
         if (services.Settings.AiServiceUrl?.TrimEnd('/') != DesktopSettings.DEFAULT_AI_URL) return;
 
+        // 分析按钮和启动流程共用本次等待。提前点击时不重复启动 Python。
+        TaskCompletionSource<bool> startup = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.LocalAiStartup = startup.Task;
         using HttpClient client = new() { BaseAddress = new Uri(DesktopSettings.DEFAULT_AI_URL) };
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
         try
         {
-            services.ReportStatus("正在检查本地 AI 服务…");
-            if (await IsReadyAsync(client, timeout.Token))
+            services.ReportAiStatus("正在检查本地 AI 服务…");
+            JsonElement? health = await GetHealthAsync(client, timeout.Token);
+            if (health.HasValue)
             {
-                services.ReportStatus("已连接现有 AI 服务");
+                await WaitForModelAsync(client, health.Value, timeout);
+                startup.TrySetResult(true);
                 return;
             }
 
             timeout.Token.ThrowIfCancellationRequested();
-            services.ReportStatus("正在启动本地 AI 服务…");
+            services.ReportAiStatus("正在启动本地 AI 服务…");
             _process = StartPython();
             // 持续读取，避免长时间运行时 Python 因错误输出管道写满而阻塞。
             _process.ErrorDataReceived += (_, args) =>
@@ -39,9 +44,11 @@ internal sealed class LocalAiService(ApplicationServices services) : IDisposable
             while (!_process.HasExited)
             {
                 await Task.Delay(500, timeout.Token);
-                if (await IsReadyAsync(client, timeout.Token))
+                health = await GetHealthAsync(client, timeout.Token);
+                if (health.HasValue)
                 {
-                    services.ReportStatus("本地 AI 服务已就绪");
+                    await WaitForModelAsync(client, health.Value, timeout);
+                    startup.TrySetResult(true);
                     await _process.WaitForExitAsync(_shutdown.Token);
                     break;
                 }
@@ -57,12 +64,41 @@ internal sealed class LocalAiService(ApplicationServices services) : IDisposable
         {
             StopPython();
             string reason = exception is OperationCanceledException ? "启动超时" : exception.Message;
-            services.ReportStatus("AI 服务异常，请检查依赖安装结果及日志：" + reason.Split('\n')[0]);
+            services.ReportAiStatus("AI 服务异常：" + reason.Split('\n')[0]);
             LogError(exception);
+        }
+        finally
+        {
+            // 初始化异常或退出时释放等待中的分析请求，不创建无效录像会话。
+            startup.TrySetResult(false);
         }
     }
 
-    private static async Task<bool> IsReadyAsync(HttpClient client, CancellationToken token)
+    private async Task WaitForModelAsync(HttpClient client, JsonElement health, CancellationTokenSource timeout)
+    {
+        // 旧服务没有预热状态，仍按原方式在首次分析时加载。
+        if (!health.TryGetProperty("modelError", out _))
+        {
+            services.ReportAiStatus("已连接现有 AI 服务");
+            return;
+        }
+        timeout.CancelAfter(TimeSpan.FromMinutes(3));
+        if (!health.GetProperty("modelLoaded").GetBoolean())
+            services.ReportAiStatus("AI 已连接，正在后台加载模型…");
+        while (!health.GetProperty("modelLoaded").GetBoolean())
+        {
+            string? error = health.GetProperty("modelError").GetString();
+            if (!string.IsNullOrWhiteSpace(error))
+                throw new InvalidOperationException("模型加载失败：" + error);
+            await Task.Delay(500, timeout.Token);
+            health = await GetHealthAsync(client, timeout.Token)
+                ?? throw new InvalidOperationException("加载模型时 AI 服务断开。");
+        }
+        timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+        services.ReportAiStatus("AI 模型已就绪 · " + health.GetProperty("inferenceDevice").GetString());
+    }
+
+    private static async Task<JsonElement?> GetHealthAsync(HttpClient client, CancellationToken token)
     {
         try
         {
@@ -72,12 +108,12 @@ internal sealed class LocalAiService(ApplicationServices services) : IDisposable
             if (health.GetProperty("service").GetString() != "PersonTrack.AI" ||
                 health.GetProperty("status").GetString() != "ok")
                 throw new InvalidOperationException("8765 端口未返回正常的 PersonTrack.AI 状态。");
-            return true;
+            return health;
         }
         catch (HttpRequestException exception) when (exception.InnerException is System.Net.Sockets.SocketException
         { SocketErrorCode: System.Net.Sockets.SocketError.ConnectionRefused })
         {
-            return false;
+            return null;
         }
     }
 
