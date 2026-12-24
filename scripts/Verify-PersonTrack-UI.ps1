@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskOutput = Join-Path $taskRoot ('artifacts\persontrack-ui-check\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $taskPreviousData = [Environment]::GetEnvironmentVariable('PERSONTRACK_DATA_DIR')

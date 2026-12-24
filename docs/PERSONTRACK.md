@@ -125,6 +125,27 @@ models/                    模型目录预留
 - `SessionId` 每次分析重新生成；重连/重新分析不会串用旧会话状态。
 - 第一版“人数”是通行人次或区域估算人数，不是全天去重人数（无身份识别时无法承诺去重）。
 
+## 部署
+
+```powershell
+.\scripts\Publish-PersonTrack.ps1            # 自包含上位机 + AI 脚本/模型 + 安装/启动脚本
+.\scripts\Publish-PersonTrack.ps1 -Offline   # 另带嵌入式 Python 3.12 与离线依赖轮子
+```
+
+输出 `artifacts\release\PersonTrack-win-x64-<时间戳>` 目录与同名 ZIP。包内结构：
+
+```text
+app\            自包含 .NET 上位机（目标机无需装 .NET）；app\AI 含服务脚本与 models\yolo11s.pt
+python\         嵌入式 Python + wheels（仅 -Offline）
+install-ai.ps1  安装 AI 依赖（有 wheels 时离线、无需目标机预装 Python）
+start-ai.ps1    启动 AI 服务 127.0.0.1:8765
+部署说明.txt     目标机操作步骤与注意事项
+```
+
+目标机（Windows x64）：解压 → `.\install-ai.ps1` → `.\start-ai.ps1` → 双击 `app\PersonTrack.exe`。
+不带 `-Offline` 的包要求目标机有 Python 3.12 x64 且能联网 pip；带 `-Offline` 的包完全离线。
+数据目录默认 `%LOCALAPPDATA%\PersonTrack`，可用 `PERSONTRACK_DATA_DIR` 隔离。
+
 ## 构建与验证
 
 ```powershell

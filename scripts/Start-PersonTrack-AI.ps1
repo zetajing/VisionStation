@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskAi = Join-Path $taskRoot 'src\PersonTrack.AI'
 $taskModel = Join-Path $taskAi 'models\yolo11s.pt'
