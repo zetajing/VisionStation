@@ -2,6 +2,7 @@
 **/obj/
 **/__pycache__/
 *.pyc
+src/PersonTrack.AI/models/*.pt
 .vs/
 *.user
 *.suo

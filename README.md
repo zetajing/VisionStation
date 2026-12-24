@@ -28,7 +28,7 @@ python src/PersonTrack.AI/main.py --host 127.0.0.1 --port 8765 --model src/Perso
 dotnet run --project src/PersonTrack.Desktop -c Release
 ```
 
-没有 AI 服务时，在“实时监控”页点“演示数据”可运行合成演示（合成画面，不写数据库）。详见 [PersonTrack 说明](docs/PERSONTRACK.md)、[进出计数原理](docs/PERSONTRACK-COUNTING.md) 与 [AI 通信接口](docs/PERSONTRACK-AI-PROTOCOL.md)。
+也可用 `.\scripts\Start-PersonTrack-AI.ps1` 启动 AI 服务。点击“开始分析”前请确认 AI 服务已启动（127.0.0.1:8765），否则桌面端会提示“AI 服务未启动”。没有 AI 服务时，在“实时监控”页点“演示数据”可运行合成演示（合成画面，不写数据库）。详见 [PersonTrack 说明](docs/PERSONTRACK.md)、[进出计数原理](docs/PERSONTRACK-COUNTING.md) 与 [AI 通信接口](docs/PERSONTRACK-AI-PROTOCOL.md)。
 
 ## 开发环境
 

@@ -34,8 +34,12 @@ python -m pip install -r requirements.txt
 python main.py --host 127.0.0.1 --port 8765 --model models/yolo11s.pt
 ```
 
-首次加载模型会下载/读取 `yolo11s.pt`。第一版用预训练 COCO 模型的 person 类（类别 0）。
+也可直接运行 `scripts\Start-PersonTrack-AI.ps1`（使用 `src\PersonTrack.AI\models\yolo11s.pt`）。
+首次加载模型会读取 `yolo11s.pt`。第一版用预训练 COCO 模型的 person 类（类别 0）。
 RTSP 与本地 MP4/AVI/MKV 由 OpenCV 的 FFmpeg 后端解码。
+
+> 桌面端点“开始分析”时会先请求 `GET /health`；AI 服务未启动会弹出“AI 服务未启动”的提示并说明启动命令，
+> 不再只显示“由于目标计算机积极拒绝，无法连接 (127.0.0.1:8765)”。
 
 ### 2. 启动桌面程序
 

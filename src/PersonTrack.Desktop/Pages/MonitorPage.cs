@@ -317,16 +317,33 @@ public partial class MonitorPage : UserControl, IActivatablePage
         engine = services.CreateEngine(currentCameraId);
         UpdateStats();
 
+        string source_type = source.StartsWith("rtsp", StringComparison.OrdinalIgnoreCase) ? "Rtsp" : "LocalFile";
         VideoSessionInfo session = new()
         {
-            SessionId = currentSessionId, CameraId = currentCameraId, SourceType = "LocalFile", SourcePath = source,
+            SessionId = currentSessionId, CameraId = currentCameraId, SourceType = source_type, SourcePath = source,
             StartedAt = DateTimeOffset.Now, Status = "Running"
         };
         VisionClient client = new(services.Settings.AiServiceUrl);
         activeClient = client;
+        bool has_session_record = false;
         try
         {
+            // 先做健康检查：AI 服务未启动时给出明确指引，而不是只显示“目标计算机积极拒绝”。
+            if (!await client.CheckHealthAsync(cancellation_token))
+            {
+                services.ReportStatus("AI 服务未启动：" + services.Settings.AiServiceUrl);
+                MessageBox.Show(this,
+                    "无法连接 AI 服务：" + services.Settings.AiServiceUrl
+                    + "\n\n请先启动 PersonTrack.AI 服务：\n"
+                    + "  python src/PersonTrack.AI/main.py --host 127.0.0.1 --port 8765\n"
+                    + "首次使用先安装依赖：\n"
+                    + "  python -m pip install -r src/PersonTrack.AI/requirements.txt\n\n"
+                    + "详细说明见 docs/PERSONTRACK.md。",
+                    "AI 服务未启动", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             await services.Database.UpsertSessionAsync(session);
+            has_session_record = true;
             VisionTaskRequest request = new()
             {
                 CameraId = currentCameraId, SessionId = currentSessionId, Source = source,
@@ -346,6 +363,15 @@ public partial class MonitorPage : UserControl, IActivatablePage
             session.Status = "Stopped";
             services.ReportStatus("分析已停止。");
         }
+        catch (HttpRequestException exception)
+        {
+            session.Status = "Failed";
+            session.LastError = exception.Message;
+            services.ReportStatus("无法连接 AI 服务：" + exception.Message);
+            MessageBox.Show(this,
+                "无法连接 AI 服务：" + services.Settings.AiServiceUrl + "\n请确认 PersonTrack.AI 已启动。\n\n" + exception.Message,
+                "AI 服务连接失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
         catch (Exception exception)
         {
             session.Status = "Failed";
@@ -355,9 +381,12 @@ public partial class MonitorPage : UserControl, IActivatablePage
         }
         finally
         {
-            session.EndedAt = DateTimeOffset.Now;
-            try { await services.Database.UpsertSessionAsync(session); }
-            catch (Exception log_exception) { services.ReportStatus("保存会话状态失败：" + log_exception.Message); }
+            if (has_session_record)
+            {
+                session.EndedAt = DateTimeOffset.Now;
+                try { await services.Database.UpsertSessionAsync(session); }
+                catch (Exception log_exception) { services.ReportStatus("保存会话状态失败：" + log_exception.Message); }
+            }
             isAnalyzing = false;
             activeTaskId = null;
             activeClient = null;
