@@ -1,4 +1,6 @@
 ultralytics>=8.3.0
+# BoT-SORT 首次匹配轨迹时才加载，离线环境不能依赖运行时下载。
+lap>=0.5.12
 opencv-python>=4.10.0
 supervision>=0.21.0
 fastapi>=0.115.0

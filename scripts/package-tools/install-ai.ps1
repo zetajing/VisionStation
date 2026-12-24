@@ -6,16 +6,9 @@ $embedded = Join-Path $root 'python\python.exe'
 $py = if (Test-Path -LiteralPath $embedded) { $embedded } else { 'python' }
 $requirements = Join-Path $root 'app\AI\requirements.txt'
 if (-not (Test-Path -LiteralPath $requirements)) { throw '未找到 app\AI\requirements.txt。' }
-# 嵌入式 Python 的 ._pth 是隔离模式：脚本目录不在 sys.path，需把 AI 脚本目录加进去（相对路径，搬迁后仍有效）。
-$pth = Join-Path $root 'python\python312._pth'
-if (Test-Path -LiteralPath $pth) {
-    $pth_text = Get-Content -LiteralPath $pth -Raw
-    if ($pth_text -notmatch [regex]::Escape('..\app\AI')) {
-        Add-Content -LiteralPath $pth -Value "`r`n..\app\AI"
-    }
-}
 $wheels = Join-Path $root 'python\wheels'
-if (Test-Path -LiteralPath $wheels) {
+if (Test-Path -LiteralPath $embedded) {
+    if (-not (Test-Path -LiteralPath $wheels)) { throw '离线包缺少 wheels 目录。' }
     $site = Join-Path $root 'python\Lib\site-packages'
     New-Item -ItemType Directory -Force -Path $site | Out-Null
     if (-not (Test-Path -LiteralPath (Join-Path $site 'pip'))) {
@@ -26,11 +19,12 @@ if (Test-Path -LiteralPath $wheels) {
         Expand-Archive -LiteralPath $pipZip -DestinationPath $site -Force
         Remove-Item -LiteralPath $pipZip -Force
     }
-    $install_args = @("-m", "pip", "install", "--no-index", "--no-warn-script-location", "--find-links", $wheels, "-r", $requirements)
+    $install_args = @("-m", "pip", "install", "--disable-pip-version-check", "--no-index", "--no-warn-script-location", "--find-links", ('"' + $wheels + '"'), "-r", ('"' + $requirements + '"'))
 } else {
-    $install_args = @("-m", "pip", "install", "--no-warn-script-location", "-r", $requirements)
+    $install_args = @("-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location", "-r", ('"' + $requirements + '"'))
 }
 # 杀毒软件可能瞬时锁定刚写入的文件（WinError 32），失败后重试一次。
+# Start-Process 会把参数拼成一行，路径需显式加双引号。
 # 用 Start-Process 拿真实退出码，输出落盘后再显示，避免 PowerShell 原生流丢输出。
 $ok = $false
 for ($attempt = 1; $attempt -le 2; $attempt++) {
@@ -44,4 +38,4 @@ for ($attempt = 1; $attempt -le 2; $attempt++) {
     Start-Sleep -Seconds 3
 }
 if (-not $ok) { throw 'AI 依赖安装失败。' }
-Write-Host 'AI 依赖安装完成。下一步运行 start-ai.ps1。'
+Write-Host 'AI 依赖安装完成。请打开 app\PersonTrack.exe，默认地址下将自动启动 AI。'

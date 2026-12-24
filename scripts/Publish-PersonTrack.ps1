@@ -2,6 +2,7 @@
     [switch]$Offline,
     [string]$Dotnet = 'dotnet',
     [string]$Python = 'python',
+    [ValidatePattern('^3\.\d+\.\d+$')]
     [string]$PythonVersion = '3.12.10'
 )
 
@@ -20,10 +21,7 @@ try {
     & $Dotnet publish src/PersonTrack.Desktop/PersonTrack.Desktop.csproj -c Release -r win-x64 --self-contained true -o $app_path -m:1 -p:UseSharedCompilation=false
     if ($LASTEXITCODE -ne 0) { throw '发布失败。' }
 
-    # 发布输出已带 AI 脚本（csproj 复制），这里补模型与部署工具。
-    $ai_models = Join-Path $app_path 'AI\models'
-    New-Item -ItemType Directory -Force -Path $ai_models | Out-Null
-    Copy-Item -LiteralPath $model_source -Destination $ai_models
+    # 项目发布时已复制 AI 脚本和模型，这里补部署工具。
     Copy-Item -LiteralPath (Join-Path $project_root 'scripts\package-tools\install-ai.ps1') -Destination $package_path
     Copy-Item -LiteralPath (Join-Path $project_root 'scripts\package-tools\start-ai.ps1') -Destination $package_path
     Copy-Item -LiteralPath (Join-Path $project_root 'scripts\package-tools\部署说明.txt') -Destination $package_path
@@ -50,18 +48,23 @@ try {
             if (-not $downloaded) { throw '嵌入式 Python 下载失败。' }
         }
         Expand-Archive -LiteralPath $embed_zip -DestinationPath $python_path -Force
-        # 嵌入式 Python 默认禁用 site-packages，打开后才能 pip 安装第三方库。
-        $pth = Join-Path $python_path 'python312._pth'
+        # 隔离模式下脚本目录不会自动加入 sys.path。相对路径允许整包搬迁。
+        $version = [version]$PythonVersion
+        $abi = "cp$($version.Major)$($version.Minor)"
+        $pth = Join-Path $python_path "python$($version.Major)$($version.Minor)._pth"
         $pth_text = Get-Content -LiteralPath $pth -Raw
         $pth_text = $pth_text.Replace('#import site', 'import site')
-        Set-Content -LiteralPath $pth -Value $pth_text -NoNewline
+        Set-Content -LiteralPath $pth -Value ($pth_text.TrimEnd() + "`r`n..\app\AI") -Encoding Ascii
 
         $wheels = Join-Path $python_path 'wheels'
         New-Item -ItemType Directory -Force -Path $wheels | Out-Null
-        & $Python -m pip download -r src/PersonTrack.AI/requirements.txt -d $wheels --only-binary=:all: --disable-pip-version-check
+        # pip 按构建机解释环境标记，要求主次版本一致，并明确指定目标平台及 ABI。
+        $host_version = & $Python -c "import sys; print('%d.%d' % sys.version_info[:2])"
+        if ($LASTEXITCODE -ne 0 -or $host_version -ne $version.ToString(2)) {
+            throw "请用 -Python 指定 Python $($version.ToString(2)) 的解释器路径。"
+        }
+        & $Python -m pip download pip -r src/PersonTrack.AI/requirements.txt -d $wheels --platform win_amd64 --implementation cp --python-version $PythonVersion --abi $abi --only-binary=:all: --disable-pip-version-check
         if ($LASTEXITCODE -ne 0) { throw '离线依赖下载失败。' }
-        & $Python -m pip download pip -d $wheels --only-binary=:all: --disable-pip-version-check
-        if ($LASTEXITCODE -ne 0) { throw 'pip wheel 下载失败。' }
     }
 
     $archive_path = $package_path + '.zip'

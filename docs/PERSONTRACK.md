@@ -16,7 +16,7 @@ PersonTrack 是 `VisionStation.sln` 中新增的独立子项目，与原有 Visi
 | `tests/PersonTrack.Tests` | net8.0 | 直接运行的离线自检（53 项） |
 | `src/PersonTrack.AI` | Python 3.12 | YOLO 检测、BoT-SORT 追踪、HTTP/WebSocket 服务、身份接口预留 |
 
-`src/PersonTrack.AI` 不是 C# 工程，不加入解决方案文件；用 Python 单独启动。
+`src/PersonTrack.AI` 由桌面端通过 Python 自动启动，也可独立运行。
 相关文档：
 
 - [进出计数原理与状态机](PERSONTRACK-COUNTING.md)
@@ -25,13 +25,13 @@ PersonTrack 是 `VisionStation.sln` 中新增的独立子项目，与原有 Visi
 
 ## 快速开始
 
-### 1. 启动 Python AI 服务
+### 1. 准备 Python AI 服务
 
 ```powershell
 cd src/PersonTrack.AI
 python -m pip install -r requirements.txt
 # 把 yolo11s.pt 放到 models/ 目录（也可用 --model 指定路径）
-python main.py --host 127.0.0.1 --port 8765 --model models/yolo11s.pt
+cd ../..
 ```
 
 也可直接运行 `scripts\Start-PersonTrack-AI.ps1`（使用 `src\PersonTrack.AI\models\yolo11s.pt`）。
@@ -142,7 +142,10 @@ start-ai.ps1    启动 AI 服务 127.0.0.1:8765
 部署说明.txt     目标机操作步骤与注意事项
 ```
 
-目标机（Windows x64）：解压 → `.\install-ai.ps1` → `.\start-ai.ps1` → 双击 `app\PersonTrack.exe`。
+目标机（Windows x64）：解压 → `.\install-ai.ps1` → 双击 `app\PersonTrack.exe`，等待状态栏提示 AI 已就绪。
+默认地址 `http://127.0.0.1:8765` 自动启动本地 AI，退出时只关闭自己启动的进程。
+手动运行 `.\start-ai.ps1` 的服务可复用。自定义地址需自行启动对应服务。
+离线打包时 `-Python` 指定的解释器主次版本需与 `-PythonVersion` 一致，默认 3.12。
 不带 `-Offline` 的包要求目标机有 Python 3.12 x64 且能联网 pip；带 `-Offline` 的包完全离线。
 数据目录默认 `%LOCALAPPDATA%\PersonTrack`，可用 `PERSONTRACK_DATA_DIR` 隔离。
 

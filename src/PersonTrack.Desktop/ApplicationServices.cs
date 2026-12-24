@@ -9,7 +9,8 @@ namespace PersonTrack.Desktop;
 public sealed class DesktopSettings
 {
     public PersonTrackSettings Tracking { get; set; } = new();
-    public string AiServiceUrl { get; set; } = "http://127.0.0.1:8765";
+    internal const string DEFAULT_AI_URL = "http://127.0.0.1:8765";
+    public string AiServiceUrl { get; set; } = DEFAULT_AI_URL;
 }
 
 /// <summary>集中组装数据目录、数据库、配置和追踪引擎，界面只调用这里的方法。</summary>

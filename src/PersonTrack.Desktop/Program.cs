@@ -6,7 +6,7 @@ namespace PersonTrack.Desktop;
 
 internal static class Program
 {
-    /// <summary>STA 入口。启动失败显示原因；不自动连接任何设备或 AI 服务。</summary>
+    /// <summary>正常启动时随主窗体管理本地 AI，诊断模式保持独立。</summary>
     [STAThread]
     private static void Main(string[] args)
     {
@@ -30,6 +30,8 @@ internal static class Program
                 RenderCheck.Run(form, services, Path.GetFullPath(args[1]));
                 return;
             }
+            using LocalAiService ai = new(services);
+            form.Shown += async (_, _) => await ai.StartAsync();
             Application.Run(form);
         }
         catch (Exception exception)

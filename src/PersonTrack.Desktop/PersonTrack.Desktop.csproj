@@ -16,6 +16,8 @@
     <ProjectReference Include="../PersonTrack.Infrastructure/PersonTrack.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="../PersonTrack.AI/models/yolo11s.pt" Link="AI\models\yolo11s.pt"
+          Condition="Exists('../PersonTrack.AI/models/yolo11s.pt')" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../PersonTrack.AI/*.py" Link="AI\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../PersonTrack.AI/requirements.txt" Link="AI\requirements.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

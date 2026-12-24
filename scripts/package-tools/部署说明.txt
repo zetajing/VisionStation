@@ -13,8 +13,9 @@ PersonTrack 部署包说明
   2. PowerShell 执行：.\install-ai.ps1
      - 带 python\ 的离线包：不需要联网、不需要目标机预装 Python。
      - 不带 python\ 的包：目标机需 Python 3.12 x64 并联网 pip 安装。
-  3. PowerShell 执行：.\start-ai.ps1 （保持窗口开着；首次加载模型约几秒）
-  4. 双击 app\PersonTrack.exe。
+  3. 双击 app\PersonTrack.exe，等待底部提示 AI 服务已就绪或已连接。
+     默认地址下自动启动本地 AI，关闭程序时只停止自己启动的进程。
+     需要独立运行 AI 时可提前执行 .\start-ai.ps1 并保持窗口打开。
      首次使用：摄像头页确认来源 → 区域设置画区域 → 计数线设置画单/双线并保存 →
      实时监控页打开视频 → 开始分析。
 
@@ -23,5 +24,5 @@ PersonTrack 部署包说明
     可用环境变量 PERSONTRACK_DATA_DIR 指定绝对路径隔离数据。
   - AI 服务地址在“系统设置”页修改，默认 http://127.0.0.1:8765。
   - 若 import 时报缺少 VCRUNTIME140_1.dll 等，安装 VC++ 2015-2022 x64 运行库后重试。
-  - 离线包内的依赖为 Windows x64 / Python 3.12 轮子，不要混用到其他 Python 版本。
+  - 离线依赖与包内 Windows x64 Python 配套，不要混用其他版本。
   - 计数准确率需以现场录像人工标注比对验收；本包不含任何人脸特征数据。
