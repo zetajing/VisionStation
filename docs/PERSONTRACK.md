@@ -129,24 +129,26 @@ models/                    模型目录预留
 
 ```powershell
 .\scripts\Publish-PersonTrack.ps1            # 自包含上位机 + AI 脚本/模型 + 安装/启动脚本
-.\scripts\Publish-PersonTrack.ps1 -Offline   # 另带嵌入式 Python 3.12 与离线依赖轮子
+.\scripts\Publish-PersonTrack.ps1 -Offline   # 预装 Python 依赖，解压即用
 ```
 
 输出 `artifacts\release\PersonTrack-win-x64-<时间戳>` 目录与同名 ZIP。包内结构：
 
 ```text
 app\            自包含 .NET 上位机（目标机无需装 .NET）；app\AI 含服务脚本与 models\yolo11s.pt
-python\         嵌入式 Python + wheels（仅 -Offline）
-install-ai.ps1  安装 AI 依赖（有 wheels 时离线、无需目标机预装 Python）
+python\         嵌入式 Python 与已安装的 AI 依赖（仅离线包）
+install-ai.ps1  联网安装 AI 依赖（仅精简包）
 start-ai.ps1    启动 AI 服务 127.0.0.1:8765
 部署说明.txt     目标机操作步骤与注意事项
 ```
 
-目标机（Windows x64）：解压 → `.\install-ai.ps1` → 双击 `app\PersonTrack.exe`，等待状态栏提示 AI 已就绪。
+Windows x64 离线包完整解压后，直接双击 `app\PersonTrack.exe`，等待状态栏提示 AI 已就绪。
+请保留 `app` 和 `python` 的相对位置，建议解压至较短的目录，避免 Windows 路径过长。
 默认地址 `http://127.0.0.1:8765` 自动启动本地 AI，退出时只关闭自己启动的进程。
 手动运行 `.\start-ai.ps1` 的服务可复用。自定义地址需自行启动对应服务。
 离线打包时 `-Python` 指定的解释器主次版本需与 `-PythonVersion` 一致，默认 3.12。
-不带 `-Offline` 的包要求目标机有 Python 3.12 x64 且能联网 pip；带 `-Offline` 的包完全离线。
+打包脚本自动查找 Visual Studio 的 x64 VC++ 运行库，也可用 `-VcRuntimePath` 指定 `Redist\MSVC\<版本>\x64\Microsoft.VC143.CRT`。
+不带 `-Offline` 的精简包要求目标机有 Python 3.12 x64，首次启动前需联网执行 `.\install-ai.ps1`。
 数据目录默认 `%LOCALAPPDATA%\PersonTrack`，可用 `PERSONTRACK_DATA_DIR` 隔离。
 
 ## 构建与验证

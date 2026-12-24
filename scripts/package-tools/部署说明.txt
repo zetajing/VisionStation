@@ -4,16 +4,15 @@ PersonTrack 部署包说明
 目录结构
   app\            上位机（自包含 .NET，目标机无需安装 .NET 运行时）
   app\AI\         Python AI 服务脚本、requirements.txt、models\yolo11s.pt
-  python\         嵌入式 Python 与离线依赖包（仅 -Offline 发布时存在）
-  install-ai.ps1  安装 AI 依赖（有 python\wheels 时离线安装）
-  start-ai.ps1    启动 AI 服务（127.0.0.1:8765）
+  python\         已装好依赖的 Python（仅离线包）
+  install-ai.ps1  联网安装 AI 依赖（仅精简包）
+  start-ai.ps1    可选，独立启动 AI 服务（127.0.0.1:8765）
 
 部署步骤（目标机：Windows x64）
-  1. 解压整个目录到任意位置（路径不要含特殊字符）。
-  2. PowerShell 执行：.\install-ai.ps1
-     - 带 python\ 的离线包：不需要联网、不需要目标机预装 Python。
-     - 不带 python\ 的包：目标机需 Python 3.12 x64 并联网 pip 安装。
-  3. 双击 app\PersonTrack.exe，等待底部提示 AI 服务已就绪或已连接。
+  1. 完整解压到较短的路径（例如 D:\PersonTrack），保留目录结构。
+     离线包可直接进行第 2 步，无需安装 Python、.NET 或运行脚本。
+     仅精简包需要预装 Python 3.12 x64 并联网执行 .\install-ai.ps1。
+  2. 双击 app\PersonTrack.exe，等待底部提示 AI 服务已就绪或已连接。
      默认地址下自动启动本地 AI，关闭程序时只停止自己启动的进程。
      需要独立运行 AI 时可提前执行 .\start-ai.ps1 并保持窗口打开。
      首次使用：摄像头页确认来源 → 区域设置画区域 → 计数线设置画单/双线并保存 →
