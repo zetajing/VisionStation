@@ -175,8 +175,24 @@ public sealed class PersonAnalysisEngine
 
     public IReadOnlyList<TrackSnapshot> GetTrackSnapshots()
     {
+        return CreateSnapshots(tracks.Values);
+    }
+
+    /// <summary>只复制指定轨迹，避免每帧重复排序和复制整段录像中已经离场的人员。</summary>
+    public IReadOnlyList<TrackSnapshot> GetTrackSnapshots(IReadOnlySet<TrackKey> keys)
+    {
+        List<TrackState> selected = new(keys.Count);
+        foreach (TrackKey key in keys)
+        {
+            if (tracks.TryGetValue(key, out TrackState? track)) selected.Add(track);
+        }
+        return CreateSnapshots(selected);
+    }
+
+    private IReadOnlyList<TrackSnapshot> CreateSnapshots(IEnumerable<TrackState> selected)
+    {
         List<TrackSnapshot> snapshots = new();
-        foreach (TrackState track in tracks.Values
+        foreach (TrackState track in selected
             .OrderBy(track => track.Key.CameraId).ThenBy(track => track.Key.SessionId).ThenBy(track => track.Key.TrackId))
         {
             JourneyRecord? journey = journey_analyzer.GetLatestJourney(track.Key);

@@ -105,6 +105,9 @@ class TaskManager:
     def get_detector(self):
         with self._detector_lock:
             if self._detector is None:
+                # 候选框密集时 YOLO 才会用到 torchvision 的 NMS，提前加载避免播放中途停顿。
+                import torchvision  # noqa: F401
+
                 from person_detector import PersonDetector
 
                 self._detector = PersonDetector(self.model_path, device=self.device)

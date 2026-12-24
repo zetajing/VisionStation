@@ -1,29 +1,32 @@
 using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using OpenCvSharp;
 
 namespace PersonTrack.Desktop.Controls;
 
-/// <summary>OpenCV Mat 与 WinForms Bitmap 的转换。BGR24 → BGRA32 后逐行复制到 Bitmap。</summary>
+/// <summary>将 OpenCV 视频帧直接转换到 WinForms 位图的像素缓冲区。</summary>
 public static class VideoImageConverter
 {
     public static Bitmap ToBitmap(Mat mat)
     {
-        using Mat bgra = new();
-        Cv2.CvtColor(mat, bgra, ColorConversionCodes.BGR2BGRA);
-        int width = bgra.Width;
-        int height = bgra.Height;
-        byte[] pixels = new byte[width * height * 4];
-        Marshal.Copy(bgra.Data, pixels, 0, pixels.Length);
-        Bitmap bitmap = new(width, height, PixelFormat.Format32bppArgb);
-        BitmapData data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        Bitmap bitmap = new(mat.Width, mat.Height, PixelFormat.Format32bppArgb);
         try
         {
-            for (int y = 0; y < height; y++)
-                Marshal.Copy(pixels, y * width * 4, IntPtr.Add(data.Scan0, y * data.Stride), width * 4);
+            Rectangle bounds = new(0, 0, mat.Width, mat.Height);
+            BitmapData data = bitmap.LockBits(bounds, ImageLockMode.WriteOnly, bitmap.PixelFormat);
+            try
+            {
+                // Mat 仅在锁定期间借用像素地址，避免每帧分配整张图大小的托管数组。
+                using Mat pixels = Mat.FromPixelData(mat.Height, mat.Width, MatType.CV_8UC4, data.Scan0, data.Stride);
+                Cv2.CvtColor(mat, pixels, ColorConversionCodes.BGR2BGRA);
+            }
+            finally { bitmap.UnlockBits(data); }
+            return bitmap;
         }
-        finally { bitmap.UnlockBits(data); }
-        return bitmap;
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
     }
 
     /// <summary>读取视频第一帧作为区域绘制的参考画面。</summary>

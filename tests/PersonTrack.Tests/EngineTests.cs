@@ -5,6 +5,21 @@ namespace PersonTrack.Tests;
 
 public sealed class EngineTests
 {
+    [TestCase]
+    public void GetSelectedTracksKeepsSessionsSeparateAndCopiesTrail()
+    {
+        PersonAnalysisEngine engine = new(Array.Empty<AreaConfig>(), Array.Empty<DoorConfig>(), new PersonTrackSettings());
+        engine.ProcessFrame(TestData.Frame("S1", 0, 0, TestData.Person(1, 10, 20)));
+        engine.ProcessFrame(TestData.Frame("S2", 0, 0, TestData.Person(1, 30, 40)));
+        TrackKey key = new("C1", "S2", 1);
+        HashSet<TrackKey> keys = new() { key, new TrackKey("C1", "S2", 99) };
+        TrackSnapshot snapshot = Check.Single(engine.GetTrackSnapshots(keys));
+        Check.Equal(key, snapshot.Key);
+        snapshot.Trail.Clear();
+        Check.Equal(1, Check.Single(engine.GetTrackSnapshots(keys)).Trail.Count);
+        Check.Equal(2, engine.GetTrackSnapshots().Count);
+    }
+
     private sealed class ThrowingIdentityProvider : IPersonIdentityProvider
     {
         public string ProviderName => "TestFace";

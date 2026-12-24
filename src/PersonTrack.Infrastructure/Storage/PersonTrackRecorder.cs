@@ -34,10 +34,9 @@ public sealed class PersonTrackRecorder
             foreach (TrackEvent item in result.TrackEvents)
                 changed_tracks.Add(new TrackKey(item.CameraId, item.SessionId, item.TrackId));
 
-            foreach (TrackSnapshot snapshot in engine.GetTrackSnapshots())
+            foreach (TrackSnapshot snapshot in engine.GetTrackSnapshots(changed_tracks))
             {
-                if (changed_tracks.Contains(snapshot.Key))
-                    await database.UpsertTrajectoryAsync(snapshot, cancellation_token);
+                await database.UpsertTrajectoryAsync(snapshot, cancellation_token);
             }
             await database.InsertTrajectorySamplesAsync(result.TrajectorySamples, cancellation_token);
         }

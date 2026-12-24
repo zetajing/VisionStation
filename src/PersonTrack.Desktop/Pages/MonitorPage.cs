@@ -1,7 +1,6 @@
 using System.Data;
 using System.Drawing.Imaging;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text;
 using OpenCvSharp;
 using PersonTrack.Core.Models;
@@ -203,30 +202,11 @@ public partial class MonitorPage : UserControl, IActivatablePage
 
     private void SetCanvasFrame(Mat mat)
     {
-        Bitmap bitmap = ToBitmap(mat);
+        Bitmap bitmap = VideoImageConverter.ToBitmap(mat);
         Bitmap? previous = currentBitmap;
         currentBitmap = bitmap;
         canvas.Frame = bitmap;
         previous?.Dispose();
-    }
-
-    private static Bitmap ToBitmap(Mat mat)
-    {
-        using Mat bgra = new();
-        Cv2.CvtColor(mat, bgra, ColorConversionCodes.BGR2BGRA);
-        int width = bgra.Width;
-        int height = bgra.Height;
-        byte[] pixels = new byte[width * height * 4];
-        Marshal.Copy(bgra.Data, pixels, 0, pixels.Length);
-        Bitmap bitmap = new(width, height, PixelFormat.Format32bppArgb);
-        BitmapData data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-        try
-        {
-            for (int y = 0; y < height; y++)
-                Marshal.Copy(pixels, y * width * 4, IntPtr.Add(data.Scan0, y * data.Stride), width * 4);
-        }
-        finally { bitmap.UnlockBits(data); }
-        return bitmap;
     }
 
     private void UpdateInfoLabel()
@@ -441,9 +421,11 @@ public partial class MonitorPage : UserControl, IActivatablePage
     private async Task ProcessAnalysisFrameAsync(PersonFrame frame, CancellationToken cancellation_token)
     {
         if (engine is null || services is null) return;
-        if (capture is not null) ShowFrameAt(frame.FrameIndex);
         FrameAnalysisResult result = engine.ProcessFrame(frame);
-        await services.Recorder.RecordAsync(result, engine, cancellation_token);
+        // SQLite 异步接口也可能同步执行。每次只提交一帧，等写库结束后再处理下一帧。
+        await Task.Run(() => services.Recorder.RecordAsync(result, engine, cancellation_token), cancellation_token);
+        if (IsDisposed || Disposing) return;
+        if (capture is not null) ShowFrameAt(frame.FrameIndex);
         currentPersonCount = frame.Persons.Count;
         lastProcessingFps = frame.ProcessingFps;
 
@@ -559,16 +541,18 @@ public partial class MonitorPage : UserControl, IActivatablePage
     {
         if (engine is null) { canvas.Tracks = Array.Empty<TrackOverlay>(); return; }
         // 容忍短时遮挡时保留追踪状态，但不把上一帧的框当成当前检测结果。
-        HashSet<int> visible_ids = frame.Persons.Select(person => person.TrackId).ToHashSet();
+        HashSet<TrackKey> visible_tracks = new();
+        foreach (PersonResult person in frame.Persons)
+            visible_tracks.Add(new TrackKey(frame.CameraId, frame.SessionId, person.TrackId));
         List<TrackOverlay> overlays = new();
-        foreach (TrackSnapshot snapshot in engine.GetTrackSnapshots())
+        foreach (TrackSnapshot snapshot in engine.GetTrackSnapshots(visible_tracks))
         {
-            if (snapshot.IsLost || !visible_ids.Contains(snapshot.Key.TrackId)) continue;
+            if (snapshot.IsLost) continue;
             overlays.Add(new TrackOverlay
             {
                 TrackId = snapshot.Key.TrackId,
                 Box = snapshot.Box,
-                Trail = snapshot.Trail.ToList(),
+                Trail = snapshot.Trail,
                 Label = snapshot.PersonName ?? "",
                 Color = VideoCanvas.GetTrackColor(snapshot.Key.TrackId)
             });
