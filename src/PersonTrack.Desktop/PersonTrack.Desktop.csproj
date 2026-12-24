@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(VisionFramework)-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>PersonTrack</AssemblyName>
+    <RootNamespace>PersonTrack.Desktop</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260627" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PersonTrack.Core/PersonTrack.Core.csproj" />
+    <ProjectReference Include="../PersonTrack.Infrastructure/PersonTrack.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../PersonTrack.AI/*.py" Link="AI\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../PersonTrack.AI/requirements.txt" Link="AI\requirements.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
+

@@ -18,6 +18,18 @@ VisionStation 是 Windows x64 工业视觉工位。支持海康 MVS 软触发、
 
 同一解决方案包含独立的 `VisionTraining.exe`。可批量导入图片、快速画框、训练 YOLOv8 检测模型，并导出供现场配方使用的 ONNX。训练工具的「模型验证」页可用刚训练的模型遍历图片判定 OK/NG，并按判定分目录保存标注结果图。见[标注和训练操作](docs/YOLO-TRAINING.md)。
 
+## PersonTrack 人员进出计数（同一解决方案）
+
+解决方案的 `PersonTrack` 文件夹新增 `PersonTrack.Core`、`PersonTrack.Infrastructure`、`PersonTrack.Desktop`、`PersonTrack.Tests` 四个 C# 项目，以及 `src/PersonTrack.AI` Python 服务：YOLO 检测人体、BoT-SORT 持续追踪，C# 统一判断单线、双线、多边形区域计数与来源去向；第一版不启用人脸识别，只保留身份字段与接口。
+
+```powershell
+python -m pip install -r src/PersonTrack.AI/requirements.txt
+python src/PersonTrack.AI/main.py --host 127.0.0.1 --port 8765 --model src/PersonTrack.AI/models/yolo11s.pt
+dotnet run --project src/PersonTrack.Desktop -c Release
+```
+
+没有 AI 服务时，在“实时监控”页点“演示数据”可运行合成演示（合成画面，不写数据库）。详见 [PersonTrack 说明](docs/PERSONTRACK.md)、[进出计数原理](docs/PERSONTRACK-COUNTING.md) 与 [AI 通信接口](docs/PERSONTRACK-AI-PROTOCOL.md)。
+
 ## 开发环境
 
 - Windows x64。
@@ -107,6 +119,8 @@ dotnet run --project src/Vision.Desktop -c Release
 ```
 
 `Verify-Ui.ps1` 使用独立数据目录，运行离线窗体，验证 OK、NG、模拟请求与确认，并输出布局截图到 `artifacts/ui-check`。
+
+`Verify-PersonTrack-UI.ps1` 使用独立数据目录运行 `PersonTrack.exe --render-check`，验证 8 个页面、合成演示计数与数据统计，截图输出到 `artifacts/persontrack-ui-check`。
 
 `Vision.Tests` 是直接运行的检查程序，不依赖额外测试平台。可用 `dotnet run --project tests/Vision.Tests -c Release` 单独运行，检查失败会返回非零退出码。`Build.ps1` 还会保存 JSON 报告到 `artifacts/test-report.json`。
 

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>PersonTrack.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PersonTrack.Core/PersonTrack.Core.csproj" />
+    <ProjectReference Include="../../src/PersonTrack.Infrastructure/PersonTrack.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
+

@@ -1,0 +1,136 @@
+# PersonTrack — 智能人员进出计数及轨迹分析系统
+
+PersonTrack 是 `VisionStation.sln` 中新增的独立子项目，与原有 VisionStation 工业视觉软件互不依赖。
+它把“检测与追踪”和“计数与业务判断”分开：Python 只输出 YOLO + BoT-SORT 的 `trackId` 和检测框，
+所有区域、单线、双线、行程与统计都由 `PersonTrack.Core` 的 C# 状态机统一判断。
+
+第一版**不启用人脸识别**：不加载 InsightFace、不采集人脸特征、不建立人脸库，只保留字段和接口。
+
+## 工程结构（解决方案 PersonTrack 文件夹）
+
+| 项目 | 目标框架 | 职责 |
+|---|---|---|
+| `src/PersonTrack.Core` | net8.0 | 模型、几何、区域分析、单/双线状态机、行程分析、帧处理引擎、身份接口 |
+| `src/PersonTrack.Infrastructure` | net8.0 | SQLite 表结构与仓储、统计查询、人数校正、轨迹记录、最小 XLSX 导出 |
+| `src/PersonTrack.Desktop` | net8.0-windows | WinForms 主界面、视频画布、区域绘制、监控/记录/统计/摄像头/设置页面 |
+| `tests/PersonTrack.Tests` | net8.0 | 直接运行的离线自检（53 项） |
+| `src/PersonTrack.AI` | Python 3.12 | YOLO 检测、BoT-SORT 追踪、HTTP/WebSocket 服务、身份接口预留 |
+
+`src/PersonTrack.AI` 不是 C# 工程，不加入解决方案文件；用 Python 单独启动。
+相关文档：
+
+- [进出计数原理与状态机](PERSONTRACK-COUNTING.md)
+- [AI 服务通信接口](PERSONTRACK-AI-PROTOCOL.md)
+- [第一版本地验证记录](PERSONTRACK-VERIFICATION.md)
+
+## 快速开始
+
+### 1. 启动 Python AI 服务
+
+```powershell
+cd src/PersonTrack.AI
+python -m pip install -r requirements.txt
+# 把 yolo11s.pt 放到 models/ 目录（也可用 --model 指定路径）
+python main.py --host 127.0.0.1 --port 8765 --model models/yolo11s.pt
+```
+
+首次加载模型会下载/读取 `yolo11s.pt`。第一版用预训练 COCO 模型的 person 类（类别 0）。
+RTSP 与本地 MP4/AVI/MKV 由 OpenCV 的 FFmpeg 后端解码。
+
+### 2. 启动桌面程序
+
+```powershell
+dotnet run --project src/PersonTrack.Desktop -c Release
+```
+
+或直接运行 `src\PersonTrack.Desktop\bin\Release\net8.0-windows\PersonTrack.exe`。
+
+操作顺序：
+
+1. “摄像头”页确认或新增摄像头（LocalFile 本地路径或 Rtsp 地址）。
+2. “区域设置”页载入参考帧，画多边形区域、单线或双线，填名称并“保存全部”。
+3. “实时监控”页选择摄像头、打开视频、“开始分析”。AI 服务按 WebSocket 返回每帧人员坐标，
+   界面叠加检测框、临时 ID 和轨迹，并生成进出事件、行程与统计。
+4. “进出记录”“行程记录”“数据统计”按日期查看；统计页可导出 8 张工作表的 Excel。
+
+没有 AI 服务时，可点“演示数据”运行合成的两人员路径（**合成画面，不写数据库**），验证计数与界面。
+
+数据目录默认 `%LOCALAPPDATA%\PersonTrack`，可用环境变量 `PERSONTRACK_DATA_DIR` 指定绝对路径：
+
+```text
+persontrack.db             SQLite 配置、事件、轨迹、行程、统计
+settings.json              追踪参数与 AI 服务地址
+logs/                      设置读取错误等日志
+exports/                   导出目录（界面导出时可另选路径）
+snapshots/                 事件截图预留目录
+models/                    模型目录预留
+```
+
+## 第一版实现范围
+
+| 功能 | 状态 |
+|---|---|
+| 本地视频打开、播放/暂停/停止、进度条、倍速、分辨率/帧率 | 已实现（OpenCV VideoCapture） |
+| 指定时间段分析、实时 AI 处理速度 | 协议已支持（startMs/endMs、processingFps）；界面当前未提供时间段输入框 |
+| 单线双向计数、双线进出计数、多边形区域计数 | 已实现并有离线检查 |
+| 防抖、边界重置、超时/丢失待复核、同帧双线顺序 | 已实现并有离线检查 |
+| 区域进入/离开、停留时间、当前区域人数 | 已实现 |
+| 行程（来源→去向）、返回、移动中、中断 | 已实现（同一摄像头、同一 TrackId 内） |
+| 实时进出记录、历史查询、每小时/每日/区域/流向统计 | 已实现 |
+| Excel 导出 8 张工作表 | 已实现（最小 XLSX 写入器，无第三方库） |
+| 鼠标绘制矩形/多边形/单线/双线，拖动顶点或整体，删除，保存 | 已实现 |
+| 人数校正（保留基线、变化量、原因） | 已实现 |
+| 摄像头配置、多摄像头独立区域/门/分析会话 | 配置与引擎已实现；界面一次分析一个摄像头 |
+| 轨迹点抽样保存 | 已实现（TrajectoryPoint） |
+| 人脸身份识别 | 仅接口预留，第一版 Disabled |
+| 跨摄像头身份关联 / ReID | 未实现，仅数据结构预留 |
+| RTSP 断线自动重连 | Python 侧有连接超时与读超时；C# 侧重连循环未完整实现 |
+| 保存带分析结果的视频 | 未实现 |
+| 事件截图回放、关联录像回放 | 未实现（SnapshotPath 字段与 snapshots 目录已预留） |
+| 多门统一统计（同一区域多个出入口） | 未实现（Door.InsideAreaId 字段已预留） |
+
+## 数据库表
+
+`PersonTrackDatabase.InitializeAsync` 会创建以下表（均为 `CREATE TABLE IF NOT EXISTS`）：
+
+`Camera`、`VideoSession`、`Area`、`Door`、`Trajectory`、`TrajectoryPoint`、`DoorEvent`、
+`AreaEvent`（补充）、`Journey`、`DoorReview`（补充）、`OccupancyAdjustment`、`SystemLog`。
+
+关键约束：
+
+- `DoorEvent.EventId` / `AreaEvent.EventId` 为主键，重复写库返回 `false`，不覆盖旧记录。
+- `DoorEvent.EventId` 由门、摄像头、会话、TrackId、方向和视频时间哈希得到，重复分析同一录像编号稳定。
+- `Journey.JourneyId` 以离开事件为键，到达/中断时更新同一条记录。
+- `TrajectoryPoint` 按 `TrajectorySaveIntervalMs`（默认 200ms）抽样，不逐帧存。
+- `OccupancyAdjustment` 保存每次校正的基线、变化量、结果与原因；估算人数为负时 `IsNegative=true`，不静默清零。
+
+## 设计要点
+
+- 坐标全部是原始视频像素；判断使用检测框底部中心点（脚底点）近似人员位置。
+- 区域与计数线独立：同一个画面可以同时有多个区域、多个门，每人每个门独立维护状态。
+- Python 不做计数；C# 是唯一的计数实现。
+- 追踪丢失不直接判离开；半程穿越丢失/超时进入 `Uncertain (90)`，写 `DoorReview` 待复核，不计数。
+- 视频刚打开时已在区域内/线一侧的人员只初始化状态，不生成虚假进入事件。
+- `SessionId` 每次分析重新生成；重连/重新分析不会串用旧会话状态。
+- 第一版“人数”是通行人次或区域估算人数，不是全天去重人数（无身份识别时无法承诺去重）。
+
+## 构建与验证
+
+```powershell
+.\scripts\Build.ps1                    # 还原、编译整个解决方案、运行 Vision.Tests 与 PersonTrack.Tests
+.\scripts\Verify-PersonTrack-UI.ps1    # 离线窗体渲染验证，输出截图到 artifacts/persontrack-ui-check
+```
+
+也可单独运行：
+
+```powershell
+dotnet run --project tests/PersonTrack.Tests -c Release
+dotnet run --project src/PersonTrack.Desktop -c Release -- --render-check artifacts/persontrack-ui-check
+```
+
+## 验证边界
+
+本次是离线软件验证：几何、状态机、区域、行程、SQLite、Excel、真实 WinForms 渲染和合成演示路径。
+**没有**接入真实摄像头、RTSP 现场网络、真实监控录像、YOLO 模型推理或 InsightFace。
+现场计数准确率必须用有代表性录像人工标注比对后验收（参见设计文档的验收表）。
+
