@@ -58,6 +58,32 @@ public sealed partial class PersonTrackDatabase
         return sessions;
     }
 
+    /// <summary>按会话编号查找视频会话；历史回放需要用它找到原始视频路径。</summary>
+    public async Task<VideoSessionInfo?> FindSessionAsync(string session_id, CancellationToken cancellation_token = default)
+    {
+        using SqliteConnection connection = await OpenAsync(cancellation_token);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT SessionId, CameraId, SourceType, SourcePath, StartedAt, EndedAt, Status, FrameCount, LastError
+            FROM VideoSession WHERE SessionId = $id;
+            """;
+        command.Parameters.AddWithValue("$id", session_id);
+        using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellation_token);
+        if (!await reader.ReadAsync(cancellation_token)) return null;
+        return new VideoSessionInfo
+        {
+            SessionId = reader.GetString(0),
+            CameraId = reader.GetString(1),
+            SourceType = reader.GetString(2),
+            SourcePath = reader.GetString(3),
+            StartedAt = ParseTime(reader.GetString(4)),
+            EndedAt = reader.IsDBNull(5) ? null : ParseTime(reader.GetString(5)),
+            Status = reader.GetString(6),
+            FrameCount = reader.GetInt64(7),
+            LastError = reader.GetString(8)
+        };
+    }
+
     // ---------- 进出事件、区域事件、行程、待复核 ----------
 
     /// <summary>按 EventId 去重写入进出事件；已存在返回 false，不覆盖旧记录。</summary>
@@ -192,6 +218,39 @@ public sealed partial class PersonTrackDatabase
         AddParameter(command, "$x", area_event.PositionX);
         AddParameter(command, "$y", area_event.PositionY);
         return await command.ExecuteNonQueryAsync(cancellation_token) == 1;
+    }
+
+    /// <summary>按事件编号查找单条区域事件；行程回放用它定位视频偏移与事件坐标。</summary>
+    public async Task<AreaEvent?> FindAreaEventAsync(string event_id, CancellationToken cancellation_token = default)
+    {
+        using SqliteConnection connection = await OpenAsync(cancellation_token);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT EventId, SessionId, CameraId, AreaId, AreaName, TrajectoryId, TrackId, PersonId, PersonName, Kind,
+                   EventTime, VideoOffsetMs, DwellMs, PositionX, PositionY
+            FROM AreaEvent WHERE EventId = $id;
+            """;
+        command.Parameters.AddWithValue("$id", event_id);
+        using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellation_token);
+        if (!await reader.ReadAsync(cancellation_token)) return null;
+        return new AreaEvent
+        {
+            EventId = reader.GetString(0),
+            SessionId = reader.GetString(1),
+            CameraId = reader.GetString(2),
+            AreaId = reader.GetString(3),
+            AreaName = reader.GetString(4),
+            TrajectoryId = reader.GetString(5),
+            TrackId = reader.GetInt32(6),
+            PersonId = reader.IsDBNull(7) ? null : reader.GetString(7),
+            PersonName = reader.IsDBNull(8) ? null : reader.GetString(8),
+            Kind = Enum.Parse<AreaEventKind>(reader.GetString(9)),
+            EventTime = ParseTime(reader.GetString(10)),
+            VideoOffsetMs = reader.GetInt64(11),
+            DwellMs = reader.GetDouble(12),
+            PositionX = (float)reader.GetDouble(13),
+            PositionY = (float)reader.GetDouble(14)
+        };
     }
 
     public async Task<IReadOnlyList<AreaEvent>> ReadAreaEventsAsync(int limit = 200,

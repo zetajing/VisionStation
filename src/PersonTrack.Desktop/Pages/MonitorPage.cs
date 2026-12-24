@@ -18,6 +18,8 @@ public partial class MonitorPage : UserControl, IActivatablePage
     private readonly ApplicationServices? services;
     private readonly System.Windows.Forms.Timer playTimer = new();
     private readonly DataTable eventsTable = CreateEventsTable();
+    // 与事件表行一一对应的回放定位信息；演示数据为 null。
+    private readonly List<ReplayRequest?> eventReplays = new();
     private VideoCapture? capture;
     private string loadedSource = "";
     private double sourceFps;
@@ -41,6 +43,8 @@ public partial class MonitorPage : UserControl, IActivatablePage
     private int exitCount;
     private int currentPersonCount;
     private double lastProcessingFps;
+    private int processedFrameCount;
+    private DateTime analysisStartedAt;
 
     public MonitorPage()
     {
@@ -65,6 +69,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
         demoButton.Click += async (_, _) => await RunDemoAsync();
         progressBar.Scroll += ProgressBar_Scroll;
         correctButton.Click += async (_, _) => await ShowOccupancyDialogAsync();
+        eventsGrid.CellDoubleClick += EventsGrid_CellDoubleClick;
         Disposed += (_, _) => StopAll();
         RefreshCameraList();
     }
@@ -152,6 +157,9 @@ public partial class MonitorPage : UserControl, IActivatablePage
             sourceWidth = capture.FrameWidth;
             sourceHeight = capture.FrameHeight;
             currentFrameIndex = 0;
+            processedFrameCount = 0;
+            analysisProgressBar.Value = 0;
+            analysisProgressLabel.Text = "分析进度：未开始";
             isUpdatingProgress = true;
             progressBar.Minimum = 0;
             progressBar.Maximum = (int)Math.Max(1, Math.Min(int.MaxValue, totalFrames - 1));
@@ -324,7 +332,12 @@ public partial class MonitorPage : UserControl, IActivatablePage
         exitCount = 0;
         currentPersonCount = 0;
         lastProcessingFps = 0;
+        processedFrameCount = 0;
+        analysisStartedAt = DateTime.Now;
+        analysisProgressBar.Value = 0;
+        analysisProgressLabel.Text = "分析进度：准备中…";
         eventsTable.Rows.Clear();
+        eventReplays.Clear();
         canvas.Tracks = Array.Empty<TrackOverlay>();
         currentCameraId = GetCameraId();
         currentSessionId = "S-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4];
@@ -374,6 +387,9 @@ public partial class MonitorPage : UserControl, IActivatablePage
                 // 只统计已完成处理和写库的分析帧，抽帧后不能直接使用原始视频帧号。
                 session.FrameCount++;
             }
+            analysisProgressBar.Value = 100;
+            analysisProgressLabel.Text = "分析完成 · 已处理 " + processedFrameCount + " 帧 · 用时 "
+                + FormatTime((long)(DateTime.Now - analysisStartedAt).TotalMilliseconds);
             session.Status = cancellation_token.IsCancellationRequested ? "Stopped" : "Completed";
             string summary = engine.Doors.Count == 0
                 ? "未配置计数线，未统计进出"
@@ -383,6 +399,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
         catch (OperationCanceledException)
         {
             session.Status = "Stopped";
+            analysisProgressLabel.Text = "分析已停止 · 已处理 " + processedFrameCount + " 帧";
             services.ReportStatus("分析已停止。");
         }
         catch (HttpRequestException exception)
@@ -398,6 +415,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
         {
             session.Status = "Failed";
             session.LastError = exception.Message;
+            analysisProgressLabel.Text = "分析失败 · 已处理 " + processedFrameCount + " 帧";
             services.ReportStatus("AI 分析失败：" + exception.Message);
             MessageBox.Show(this, exception.Message, "AI 分析失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
@@ -433,17 +451,41 @@ public partial class MonitorPage : UserControl, IActivatablePage
             if (door_event.Direction == DoorDirection.Enter) enterCount++;
             else exitCount++;
             AddEventRow(door_event.EventTime, "ID:" + door_event.TrackId.ToString("D3"), door_event.CameraId,
-                door_event.DoorName, door_event.Direction == DoorDirection.Enter ? "进入" : "离开");
+                door_event.DoorName, door_event.Direction == DoorDirection.Enter ? "进入" : "离开",
+                CreateReplayRequest(door_event.DoorName + " " + (door_event.Direction == DoorDirection.Enter ? "进入" : "离开")
+                    + " ID:" + door_event.TrackId.ToString("D3"), door_event.EventTime, door_event.VideoOffsetMs,
+                    door_event.TrajectoryId, door_event.CrossingX, door_event.CrossingY));
         }
         foreach (AreaEvent area_event in result.AreaEvents)
         {
             AddEventRow(area_event.EventTime, "ID:" + area_event.TrackId.ToString("D3"), area_event.CameraId,
-                area_event.AreaName, area_event.Kind == AreaEventKind.Enter ? "进入区域" : "离开区域");
+                area_event.AreaName, area_event.Kind == AreaEventKind.Enter ? "进入区域" : "离开区域",
+                CreateReplayRequest(area_event.AreaName + " " + (area_event.Kind == AreaEventKind.Enter ? "进入区域" : "离开区域")
+                    + " ID:" + area_event.TrackId.ToString("D3"), area_event.EventTime, area_event.VideoOffsetMs,
+                    area_event.TrajectoryId, area_event.PositionX, area_event.PositionY));
         }
 
         UpdateOverlays(frame);
         UpdateStats();
+        UpdateAnalysisProgress(frame);
         aiStatusLabel.Text = "AI 服务：运行中\n分析帧率：" + lastProcessingFps.ToString("0.0") + " FPS";
+    }
+
+    /// <summary>根据当前分析帧号更新分析进度条、已处理帧数、用时和预计剩余时间。</summary>
+    private void UpdateAnalysisProgress(PersonFrame frame)
+    {
+        processedFrameCount++;
+        double percent = totalFrames > 1
+            ? Math.Clamp(frame.FrameIndex / (double)(totalFrames - 1), 0, 1)
+            : 0;
+        analysisProgressBar.Value = Math.Clamp((int)Math.Round(percent * 100), 0, 100);
+        TimeSpan elapsed = DateTime.Now - analysisStartedAt;
+        string remaining = "计算中";
+        if (percent > 0.01 && elapsed.TotalSeconds > 0.5)
+            remaining = FormatTime((long)(elapsed.TotalSeconds * (1 - percent) / percent * 1000));
+        analysisProgressLabel.Text = "分析进度 " + (percent * 100).ToString("0.0") + "% · 已处理 "
+            + processedFrameCount + " 帧 · 用时 " + FormatTime((long)elapsed.TotalMilliseconds)
+            + " · 剩余 " + remaining;
     }
 
     private async Task StopAnalysisAsync()
@@ -463,7 +505,8 @@ public partial class MonitorPage : UserControl, IActivatablePage
         }
     }
 
-    private void AddEventRow(DateTimeOffset time, string person, string camera, string area, string action)
+    private void AddEventRow(DateTimeOffset time, string person, string camera, string area, string action,
+        ReplayRequest? replay = null)
     {
         DataRow row = eventsTable.NewRow();
         row["时间"] = time.ToLocalTime().ToString("HH:mm:ss.fff");
@@ -473,7 +516,41 @@ public partial class MonitorPage : UserControl, IActivatablePage
         row["动作"] = action;
         row["当前人数"] = currentPersonCount.ToString();
         eventsTable.Rows.InsertAt(row, 0);
-        while (eventsTable.Rows.Count > 500) eventsTable.Rows.RemoveAt(eventsTable.Rows.Count - 1);
+        eventReplays.Insert(0, replay);
+        while (eventsTable.Rows.Count > 500)
+        {
+            eventsTable.Rows.RemoveAt(eventsTable.Rows.Count - 1);
+            eventReplays.RemoveAt(eventReplays.Count - 1);
+        }
+    }
+
+    /// <summary>双击实时事件行：回放该事件发生前 3 秒的录像并叠加轨迹。</summary>
+    private void EventsGrid_CellDoubleClick(object? sender, DataGridViewCellEventArgs e)
+    {
+        if (services is null || e.RowIndex < 0 || e.RowIndex >= eventReplays.Count) return;
+        ReplayRequest? replay = eventReplays[e.RowIndex];
+        if (replay is null)
+        {
+            MessageBox.Show(this, "演示数据没有关联录像，无法回放。", "PersonTrack", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        ReplayForm form = new(services.Database, replay);
+        form.Show(this);
+    }
+
+    private ReplayRequest CreateReplayRequest(string title, DateTimeOffset time, long offset_ms,
+        string trajectory_id, float x, float y)
+    {
+        return new ReplayRequest
+        {
+            SessionId = currentSessionId,
+            SourcePath = loadedSource,
+            Title = title,
+            EventOffsetMs = offset_ms,
+            TrajectoryId = trajectory_id,
+            EventPoint = new PixelPoint(x, y),
+            EventTime = time
+        };
     }
 
     private void UpdateOverlays(PersonFrame frame)
@@ -499,37 +576,36 @@ public partial class MonitorPage : UserControl, IActivatablePage
 
     private void UpdateStats()
     {
-        StringBuilder builder = new();
-        builder.AppendLine("当前画面人数：" + currentPersonCount);
-        builder.AppendLine();
-        if (engine != null && engine.Doors.Count == 0)
-        {
-            builder.AppendLine("未配置计数线，无法统计进出。");
-            builder.AppendLine("请在“区域设置”中绘制并保存");
-            builder.AppendLine("单线或双线后重新分析。");
-        }
-        else
-        {
-            builder.AppendLine("进入人次：" + enterCount);
-            builder.AppendLine("离开人次：" + exitCount);
-            builder.AppendLine("净进入量：" + (enterCount - exitCount));
-        }
-        builder.AppendLine();
-        builder.AppendLine("各区域当前检测人数：");
+        currentValueLabel.Text = currentPersonCount.ToString();
+        enterValueLabel.Text = enterCount.ToString();
+        exitValueLabel.Text = exitCount.ToString();
+        netValueLabel.Text = (enterCount - exitCount).ToString();
+
         if (engine is null)
         {
-            builder.AppendLine("  （未开始分析）");
+            areaTitleLabel.Text = "各区域当前检测人数";
+            areaCountsLabel.Text = "（未开始分析）";
+            return;
+        }
+
+        StringBuilder builder = new();
+        foreach ((string area_id, int count) in engine.GetAreaCounts())
+        {
+            string name = engine.Areas.FirstOrDefault(area => area.AreaId == area_id)?.AreaName ?? area_id;
+            builder.AppendLine("  · " + name + "    " + count + " 人");
+        }
+        if (engine.Areas.Count == 0) builder.AppendLine("（未配置区域）");
+
+        if (engine.Doors.Count == 0)
+        {
+            areaTitleLabel.Text = "未配置计数线，无法统计进出";
+            areaCountsLabel.Text = "请到“计数线设置”页绘制并保存单线/双线，然后重新开始分析。\n\n" + builder;
         }
         else
         {
-            foreach ((string area_id, int count) in engine.GetAreaCounts())
-            {
-                string name = engine.Areas.FirstOrDefault(area => area.AreaId == area_id)?.AreaName ?? area_id;
-                builder.AppendLine("  " + name + "：" + count);
-            }
-            if (engine.Areas.Count == 0) builder.AppendLine("  （未配置区域）");
+            areaTitleLabel.Text = "各区域当前检测人数";
+            areaCountsLabel.Text = builder.ToString();
         }
-        statsBody.Text = builder.ToString();
     }
 
     /// <summary>供离线渲染验证调用：运行合成演示并刷新界面。</summary>
@@ -553,6 +629,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
             exitCount = 0;
             currentPersonCount = 0;
             eventsTable.Rows.Clear();
+        eventReplays.Clear();
             currentCameraId = GetCameraId();
             currentSessionId = "DEMO-" + DateTime.Now.ToString("HHmmss");
 
@@ -592,6 +669,8 @@ public partial class MonitorPage : UserControl, IActivatablePage
                 aiStatusLabel.Text = "演示数据：未连接 AI 服务\n（仅演示，不写入数据库）";
                 await Task.Delay(35);
             }
+            analysisProgressBar.Value = 100;
+            analysisProgressLabel.Text = "演示完成（合成数据，不写数据库）";
             services.ReportStatus("演示完成：进入 " + enterCount + "，离开 " + exitCount);
         }
         finally

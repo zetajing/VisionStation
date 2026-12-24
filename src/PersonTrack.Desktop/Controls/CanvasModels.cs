@@ -31,6 +31,7 @@ public sealed class CanvasShape
     public string? InsideAreaId { get; set; }
     public string? OutsideAreaId { get; set; }
     public int CrossingTimeoutMs { get; set; } = 5000;
+    public bool IsEnabled { get; set; } = true;
 
     // 设置页和监控页共用原始像素坐标，编辑副本不改变正在分析的规则。
     internal static List<CanvasShape> CreateFromConfiguration(IEnumerable<AreaConfig> areas, IEnumerable<DoorConfig> doors)
@@ -44,7 +45,8 @@ public sealed class CanvasShape
                 Kind = CanvasShapeKind.Area,
                 Name = area.AreaName,
                 Points = area.Polygon.ToList(),
-                Color = ParseColor(area.Color)
+                Color = ParseColor(area.Color),
+                IsEnabled = area.IsEnabled
             });
         }
         foreach (DoorConfig door in doors)
@@ -58,6 +60,9 @@ public sealed class CanvasShape
                 OuterPoints = door.OuterLine.ToList(),
                 IsReversed = door.IsDirectionReversed,
                 CrossingTimeoutMs = door.CrossingTimeoutMs,
+                InsideAreaId = door.InsideAreaId,
+                OutsideAreaId = door.OutsideAreaId,
+                IsEnabled = door.IsEnabled,
                 Color = Color.FromArgb(230, 126, 34)
             });
         }
@@ -74,14 +79,26 @@ public sealed class CanvasShape
     {
         get
         {
+            string text;
             switch (Kind)
             {
-                case CanvasShapeKind.Area: return "区域 · " + Name;
-                case CanvasShapeKind.SingleLine: return "单线 · " + Name;
-                default: return "双线 · " + Name;
+                case CanvasShapeKind.Area: text = "区域 · " + Name; break;
+                case CanvasShapeKind.SingleLine: text = "单线 · " + Name; break;
+                default: text = "双线 · " + Name; break;
             }
+            return IsEnabled ? text : text + "（停用）";
         }
     }
+}
+
+/// <summary>历史回放叠加层：整段轨迹、当前脚底位置点和事件发生位置标记。</summary>
+public sealed class ReplayOverlay
+{
+    public IReadOnlyList<PixelPoint> Trail { get; set; } = Array.Empty<PixelPoint>();
+    public PixelPoint? CurrentPoint { get; set; }
+    public PixelPoint? EventPoint { get; set; }
+    public string EventLabel { get; set; } = "";
+    public Color Color { get; set; } = Color.FromArgb(255, 166, 0);
 }
 
 /// <summary>视频画布上的追踪框、标签和轨迹。</summary>

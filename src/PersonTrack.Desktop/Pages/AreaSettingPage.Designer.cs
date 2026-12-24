@@ -13,8 +13,6 @@ partial class AreaSettingPage
     private Button loadFrameButton = null!;
     private Button rectangleButton = null!;
     private Button polygonButton = null!;
-    private Button singleLineButton = null!;
-    private Button doubleLineButton = null!;
     private Button deleteButton = null!;
     private Button saveButton = null!;
     private TableLayoutPanel body = null!;
@@ -25,9 +23,7 @@ partial class AreaSettingPage
     private TableLayoutPanel propertyPanel = null!;
     private Label nameLabel = null!;
     private TextBox nameBox = null!;
-    private Label timeoutLabel = null!;
-    private NumericUpDown timeoutBox = null!;
-    private CheckBox reversedCheck = null!;
+    private CheckBox enabledCheck = null!;
     private Label hintLabel = null!;
     private Label statusLabel = null!;
 
@@ -49,8 +45,6 @@ partial class AreaSettingPage
         loadFrameButton = new Button();
         rectangleButton = new Button();
         polygonButton = new Button();
-        singleLineButton = new Button();
-        doubleLineButton = new Button();
         deleteButton = new Button();
         saveButton = new Button();
         body = new TableLayoutPanel();
@@ -61,9 +55,7 @@ partial class AreaSettingPage
         propertyPanel = new TableLayoutPanel();
         nameLabel = new Label();
         nameBox = new TextBox();
-        timeoutLabel = new Label();
-        timeoutBox = new NumericUpDown();
-        reversedCheck = new CheckBox();
+        enabledCheck = new CheckBox();
         hintLabel = new Label();
         statusLabel = new Label();
         layout.SuspendLayout();
@@ -71,7 +63,6 @@ partial class AreaSettingPage
         body.SuspendLayout();
         sideLayout.SuspendLayout();
         propertyPanel.SuspendLayout();
-        ((System.ComponentModel.ISupportInitialize)timeoutBox).BeginInit();
         SuspendLayout();
 
         layout.Dock = DockStyle.Fill;
@@ -91,7 +82,7 @@ partial class AreaSettingPage
         cameraCombo.DropDownStyle = ComboBoxStyle.DropDownList;
         cameraCombo.Width = 130;
         cameraCombo.Margin = new Padding(0, 5, 12, 4);
-        Button[] all_buttons = { loadFrameButton, rectangleButton, polygonButton, singleLineButton, doubleLineButton, deleteButton, saveButton };
+        Button[] all_buttons = { loadFrameButton, rectangleButton, polygonButton, deleteButton, saveButton };
         foreach (Button button in all_buttons)
         {
             button.AutoSize = true;
@@ -108,20 +99,17 @@ partial class AreaSettingPage
         }
         saveButton.BackColor = UiStyle.Accent;
         saveButton.ForeColor = Color.White;
+        saveButton.FlatAppearance.BorderColor = UiStyle.Accent;
         loadFrameButton.Text = "载入参考帧";
         rectangleButton.Text = "矩形区域";
         polygonButton.Text = "多边形区域";
-        singleLineButton.Text = "单线";
-        doubleLineButton.Text = "双线";
         deleteButton.Text = "删除选中";
-        saveButton.Text = "保存全部";
+        saveButton.Text = "保存区域";
         toolbar.Controls.Add(cameraLabel);
         toolbar.Controls.Add(cameraCombo);
         toolbar.Controls.Add(loadFrameButton);
         toolbar.Controls.Add(rectangleButton);
         toolbar.Controls.Add(polygonButton);
-        toolbar.Controls.Add(singleLineButton);
-        toolbar.Controls.Add(doubleLineButton);
         toolbar.Controls.Add(deleteButton);
         toolbar.Controls.Add(saveButton);
 
@@ -142,8 +130,8 @@ partial class AreaSettingPage
         sideLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         sideLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
         sideLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 42F));
-        sideLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 126F));
-        sideLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 100F));
+        sideLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 96F));
+        sideLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 104F));
         sideLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 58F));
         sideLayout.Controls.Add(shapesTitle, 0, 0);
         sideLayout.Controls.Add(shapeList, 0, 1);
@@ -151,45 +139,33 @@ partial class AreaSettingPage
         sideLayout.Controls.Add(hintLabel, 0, 3);
         sideLayout.Controls.Add(statusLabel, 0, 4);
         shapesTitle.Dock = DockStyle.Fill;
-        shapesTitle.Text = "区域与计数线（点击列表可编辑）";
+        shapesTitle.Text = "区域列表（点击可编辑）";
         shapesTitle.Font = new Font("Microsoft YaHei UI", 10F, FontStyle.Bold);
         shapesTitle.TextAlign = ContentAlignment.MiddleLeft;
         shapeList.Dock = DockStyle.Fill;
         shapeList.IntegralHeight = false;
         propertyPanel.Dock = DockStyle.Fill;
         propertyPanel.ColumnCount = 2;
-        propertyPanel.RowCount = 3;
+        propertyPanel.RowCount = 2;
         propertyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 76F));
         propertyPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         propertyPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
         propertyPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
-        propertyPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
         propertyPanel.Controls.Add(nameLabel, 0, 0);
         propertyPanel.Controls.Add(nameBox, 1, 0);
-        propertyPanel.Controls.Add(timeoutLabel, 0, 1);
-        propertyPanel.Controls.Add(timeoutBox, 1, 1);
-        propertyPanel.Controls.Add(reversedCheck, 0, 2);
-        propertyPanel.SetColumnSpan(reversedCheck, 2);
+        propertyPanel.Controls.Add(enabledCheck, 1, 1);
         nameLabel.Text = "名称";
         nameLabel.TextAlign = ContentAlignment.MiddleLeft;
         nameLabel.Dock = DockStyle.Fill;
         nameBox.Dock = DockStyle.Fill;
-        timeoutLabel.Text = "超时(ms)";
-        timeoutLabel.TextAlign = ContentAlignment.MiddleLeft;
-        timeoutLabel.Dock = DockStyle.Fill;
-        timeoutBox.Dock = DockStyle.Fill;
-        timeoutBox.Minimum = 100;
-        timeoutBox.Maximum = 60000;
-        timeoutBox.Increment = 500;
-        timeoutBox.Value = 5000;
-        reversedCheck.Text = "反转进入 / 离开方向";
-        reversedCheck.AutoSize = true;
+        enabledCheck.Text = "启用该区域";
+        enabledCheck.AutoSize = true;
         hintLabel.Dock = DockStyle.Fill;
         hintLabel.ForeColor = Color.FromArgb(93, 111, 130);
-        hintLabel.Text = "绘制说明：矩形按住拖动；多边形单击加点，双击或右键完成；单线点两点；双线先内后外共四点。\r\n方向：单线默认从 A→B 的左侧进入；双线默认从外线到内线为进入，可勾选反转。\r\n选中后可拖动顶点或整体平移。保存前请填写名称。";
+        hintLabel.Text = "绘制说明：矩形按住左键拖动；多边形单击加点，双击或右键完成。\r\n选中后可拖动顶点或整体平移。\r\n保存区域后，请到“计数线设置”页画单线/双线才能统计进出。";
         statusLabel.Dock = DockStyle.Fill;
         statusLabel.ForeColor = Color.FromArgb(93, 111, 130);
-        statusLabel.Text = "就绪：请载入参考帧后绘制区域或计数线。";
+        statusLabel.Text = "就绪：请载入参考帧后绘制区域。";
 
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -201,10 +177,8 @@ partial class AreaSettingPage
         sideLayout.ResumeLayout(false);
         propertyPanel.ResumeLayout(false);
         propertyPanel.PerformLayout();
-        ((System.ComponentModel.ISupportInitialize)timeoutBox).EndInit();
         ResumeLayout(false);
     }
 
     #endregion
 }
-

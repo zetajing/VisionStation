@@ -12,7 +12,7 @@ PersonTrack 是 `VisionStation.sln` 中新增的独立子项目，与原有 Visi
 |---|---|---|
 | `src/PersonTrack.Core` | net8.0 | 模型、几何、区域分析、单/双线状态机、行程分析、帧处理引擎、身份接口 |
 | `src/PersonTrack.Infrastructure` | net8.0 | SQLite 表结构与仓储、统计查询、人数校正、轨迹记录、最小 XLSX 导出 |
-| `src/PersonTrack.Desktop` | net8.0-windows | WinForms 主界面、视频画布、区域绘制、监控/记录/统计/摄像头/设置页面 |
+| `src/PersonTrack.Desktop` | net8.0-windows | WinForms 主界面、视频画布、区域/计数线设置、监控/记录/统计/摄像头/设置页面、录像回放 |
 | `tests/PersonTrack.Tests` | net8.0 | 直接运行的离线自检（53 项） |
 | `src/PersonTrack.AI` | Python 3.12 | YOLO 检测、BoT-SORT 追踪、HTTP/WebSocket 服务、身份接口预留 |
 
@@ -52,10 +52,14 @@ dotnet run --project src/PersonTrack.Desktop -c Release
 操作顺序：
 
 1. “摄像头”页确认或新增摄像头（LocalFile 本地路径或 Rtsp 地址）。
-2. “区域设置”页载入参考帧，画多边形区域、单线或双线，填名称并“保存全部”。
-3. “实时监控”页选择摄像头、打开视频、“开始分析”。AI 服务按 WebSocket 返回每帧人员坐标，
-   界面叠加检测框、临时 ID 和轨迹，并生成进出事件、行程与统计。
-4. “进出记录”“行程记录”“数据统计”按日期查看；统计页可导出 8 张工作表的 Excel。
+2. “区域设置”页载入参考帧，画矩形/多边形区域，填名称并“保存区域”。
+3. “计数线设置”页载入参考帧，画单线或双线；可编辑名称、启用/停用、反转进入方向、
+   双线超时、关联内侧/外侧区域，然后“保存计数线”。区域与计数线分开保存，互不覆盖。
+4. “实时监控”页选择摄像头、打开视频、“开始分析”。AI 服务按 WebSocket 返回每帧人员坐标，
+   界面叠加检测框、临时 ID 和轨迹；视频下方显示分析进度（百分比、已处理帧数、用时、预计剩余）。
+5. “进出记录”“行程记录”“数据统计”按日期查看；**双击记录行**打开回放窗体：
+   从事件前 3 秒播放原始录像，叠加该人员轨迹与事件位置标记；统计页可导出 8 张工作表的 Excel。
+   实时监控页的实时事件表同样支持双击回放。
 
 没有 AI 服务时，可点“演示数据”运行合成的两人员路径（**合成画面，不写数据库**），验证计数与界面。
 
@@ -82,7 +86,10 @@ models/                    模型目录预留
 | 行程（来源→去向）、返回、移动中、中断 | 已实现（同一摄像头、同一 TrackId 内） |
 | 实时进出记录、历史查询、每小时/每日/区域/流向统计 | 已实现 |
 | Excel 导出 8 张工作表 | 已实现（最小 XLSX 写入器，无第三方库） |
-| 鼠标绘制矩形/多边形/单线/双线，拖动顶点或整体，删除，保存 | 已实现 |
+| 鼠标绘制矩形/多边形/单线/双线，拖动顶点或整体，删除，保存 | 已实现（区域与计数线分页管理） |
+| 计数线属性：名称、启用/停用、反转方向、双线超时、关联内外侧区域 | 已实现 |
+| 分析进度：百分比、已处理帧数、用时、预计剩余 | 已实现 |
+| 历史记录/实时事件双击回放（事件前 3 秒 + 轨迹 + 事件标记） | 已实现 |
 | 人数校正（保留基线、变化量、原因） | 已实现 |
 | 摄像头配置、多摄像头独立区域/门/分析会话 | 配置与引擎已实现；界面一次分析一个摄像头 |
 | 轨迹点抽样保存 | 已实现（TrajectoryPoint） |
@@ -90,7 +97,7 @@ models/                    模型目录预留
 | 跨摄像头身份关联 / ReID | 未实现，仅数据结构预留 |
 | RTSP 断线自动重连 | Python 侧有连接超时与读超时；C# 侧重连循环未完整实现 |
 | 保存带分析结果的视频 | 未实现 |
-| 事件截图回放、关联录像回放 | 未实现（SnapshotPath 字段与 snapshots 目录已预留） |
+| 事件截图（SnapshotPath） | 未实现（字段与 snapshots 目录已预留）；录像回放已实现 |
 | 多门统一统计（同一区域多个出入口） | 未实现（Door.InsideAreaId 字段已预留） |
 
 ## 数据库表
@@ -130,7 +137,13 @@ models/                    模型目录预留
 ```powershell
 dotnet run --project tests/PersonTrack.Tests -c Release
 dotnet run --project src/PersonTrack.Desktop -c Release -- --render-check artifacts/persontrack-ui-check
+# 真实录像实测（与界面“开始分析”同一管线；建议用 PERSONTRACK_DATA_DIR 指定独立数据目录）
+dotnet run --project src/PersonTrack.Desktop -c Release -- --analyze-check D:\videos\test.mp4 artifacts/persontrack-real-test
 ```
+
+`--render-check` 现在还会走一遍“双击回放”的同一处理函数（合成小视频 + 轨迹点），输出 `replay-check.png`。
+`--analyze-check` 输出带计数线/检测框标注的帧截图、回放窗体截图和 `analyze-report.json`；
+没有计数线时会自动补一条名为“测试计数线”的竖直单线（仅写入所用数据目录）。
 
 ## 验证边界
 

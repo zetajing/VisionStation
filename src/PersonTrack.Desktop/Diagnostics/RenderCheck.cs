@@ -1,5 +1,8 @@
 using System.Drawing.Imaging;
 using System.Text.Json;
+using OpenCvSharp;
+using Size = System.Drawing.Size;
+using Point = System.Drawing.Point;
 using PersonTrack.Core.Models;
 using PersonTrack.Core.Tracking;
 using PersonTrack.Desktop.Forms;
@@ -21,7 +24,7 @@ internal static class RenderCheck
             try
             {
                 await form.Initialization;
-                await SeedAsync(services);
+                await SeedAsync(services, output_directory);
                 await services.ReloadConfigurationAsync();
 
                 form.ShowPage("实时监控");
@@ -30,11 +33,26 @@ internal static class RenderCheck
                 await SaveAsync(form, "实时监控", new Size(1600, 900), output_directory, "monitor-1600.png");
                 await SaveAsync(form, "录像分析", new Size(1280, 800), output_directory, "video-analysis-1280.png");
                 await SaveAsync(form, "区域设置", new Size(1280, 800), output_directory, "areas-1280.png");
+                await SaveAsync(form, "计数线设置", new Size(1280, 800), output_directory, "doors-1280.png");
                 await SaveAsync(form, "进出记录", new Size(1280, 800), output_directory, "door-events-1280.png");
                 await SaveAsync(form, "行程记录", new Size(1280, 800), output_directory, "journeys-1280.png");
                 await SaveAsync(form, "数据统计", new Size(1280, 800), output_directory, "statistics-1280.png");
                 await SaveAsync(form, "摄像头", new Size(1280, 800), output_directory, "cameras-1280.png");
                 await SaveAsync(form, "系统设置", new Size(1280, 800), output_directory, "settings-1280.png");
+
+                // 双击回放入口：与 HistoryPage 双击行完全相同的处理函数。
+                form.ShowPage("进出记录");
+                await Task.Delay(500);
+                await form.OpenHistoryReplayForCheckAsync(0);
+                await Task.Delay(2500);
+                ReplayForm? replay = Application.OpenForms.OfType<ReplayForm>().FirstOrDefault();
+                if (replay is null) throw new InvalidOperationException("双击回放入口没有打开回放窗体。");
+                using (Bitmap replay_bitmap = new(replay.Width, replay.Height))
+                {
+                    replay.DrawToBitmap(replay_bitmap, new Rectangle(Point.Empty, replay_bitmap.Size));
+                    replay_bitmap.Save(Path.Combine(output_directory, "replay-check.png"), ImageFormat.Png);
+                }
+                replay.Close();
 
                 DailySummary summary = await services.Database.GetDailySummaryAsync(DateOnly.FromDateTime(DateTime.Today));
                 File.WriteAllText(Path.Combine(output_directory, "render-report.json"), JsonSerializer.Serialize(new
@@ -44,6 +62,7 @@ internal static class RenderCheck
                     DailyEnter = summary.EnterCount,
                     DailyExit = summary.ExitCount,
                     HardwareConnected = false,
+                    ReplayChecked = true,
                     Note = "离线渲染验证：合成演示场景，不代表真实摄像头或模型效果。"
                 }, new JsonSerializerOptions { WriteIndented = true }));
             }
@@ -72,10 +91,54 @@ internal static class RenderCheck
         bitmap.Save(Path.Combine(directory, name), ImageFormat.Png);
     }
 
-    private static async Task SeedAsync(ApplicationServices services)
+    private static async Task SeedAsync(ApplicationServices services, string output_directory)
     {
         PersonTrackDatabase database = services.Database;
         DateTimeOffset start = new(DateTime.Today.AddHours(8));
+
+        // 合成一段 4 秒小视频和轨迹点，供“双击回放”入口离线验证。
+        string video_path = Path.Combine(output_directory, "replay-source.mp4");
+        using (VideoWriter writer = new(video_path, FourCC.MP4V, 10, new OpenCvSharp.Size(640, 360)))
+        {
+            for (int index = 0; index < 40; index++)
+            {
+                using Mat frame = new(360, 640, MatType.CV_8UC3, new Scalar(40 + index, 60, 90));
+                Cv2.Rectangle(frame, new Rect(80 + index * 12, 150, 40, 100), new Scalar(255, 255, 255), -1);
+                writer.Write(frame);
+            }
+        }
+        await database.UpsertSessionAsync(new VideoSessionInfo
+        {
+            SessionId = "DEMO-SESSION", CameraId = "Camera01", SourceType = "LocalFile", SourcePath = video_path,
+            StartedAt = start, EndedAt = start.AddSeconds(4), Status = "Completed", FrameCount = 40
+        });
+        TrackKey replay_key = new("Camera01", "DEMO-SESSION", 1);
+        await database.UpsertTrajectoryAsync(new TrackSnapshot
+        {
+            Key = replay_key, FirstSeenAt = start, LastSeenAt = start.AddSeconds(3)
+        });
+        List<TrajectorySample> samples = new();
+        for (int index = 0; index <= 6; index++)
+        {
+            long offset_ms = index * 500;
+            PixelPoint foot = new(100 + index * 60, 250);
+            samples.Add(new TrajectorySample
+            {
+                Key = replay_key,
+                VideoTime = start.AddMilliseconds(offset_ms),
+                VideoOffsetMs = offset_ms,
+                Foot = foot,
+                Box = new BoundingBox(foot.X - 20, foot.Y - 100, 40, 100)
+            });
+        }
+        await database.InsertTrajectorySamplesAsync(samples);
+        await database.InsertDoorEventAsync(new DoorEvent
+        {
+            EventId = "DEMO-REPLAY-EVENT", SessionId = "DEMO-SESSION", CameraId = "Camera01",
+            DoorId = "Door-Office", DoorName = "办公室门口", TrajectoryId = replay_key.TrajectoryId, TrackId = 1,
+            Direction = DoorDirection.Enter, EventTime = start.AddMinutes(35), VideoOffsetMs = 2000,
+            ConfigVersion = 1, IsConfirmed = true, CrossingX = 300, CrossingY = 250
+        });
 
         await database.SaveAreaAsync(new AreaConfig
         {

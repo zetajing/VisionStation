@@ -4,7 +4,7 @@ using PersonTrack.Desktop.Forms;
 
 namespace PersonTrack.Desktop.Pages;
 
-/// <summary>区域设置页：绘制、拖动、删除、保存多边形区域和单/双线计数规则。</summary>
+/// <summary>区域设置页：只管理多边形区域；计数线在“计数线设置”页单独配置。</summary>
 public partial class AreaSettingPage : UserControl, IActivatablePage
 {
     private readonly ApplicationServices? services;
@@ -27,14 +27,11 @@ public partial class AreaSettingPage : UserControl, IActivatablePage
         loadFrameButton.Click += (_, _) => LoadReferenceFrame();
         rectangleButton.Click += (_, _) => canvas.Tool = CanvasTool.Rectangle;
         polygonButton.Click += (_, _) => canvas.Tool = CanvasTool.Polygon;
-        singleLineButton.Click += (_, _) => canvas.Tool = CanvasTool.SingleLine;
-        doubleLineButton.Click += (_, _) => canvas.Tool = CanvasTool.DoubleLine;
         deleteButton.Click += (_, _) => DeleteSelectedShape();
         saveButton.Click += async (_, _) => await SaveShapesAsync();
         shapeList.SelectedIndexChanged += ShapeList_SelectedIndexChanged;
         nameBox.TextChanged += NameBox_TextChanged;
-        reversedCheck.CheckedChanged += ReversedCheck_CheckedChanged;
-        timeoutBox.ValueChanged += TimeoutBox_ValueChanged;
+        enabledCheck.CheckedChanged += EnabledCheck_CheckedChanged;
         Disposed += (_, _) => currentBitmap?.Dispose();
     }
 
@@ -64,11 +61,11 @@ public partial class AreaSettingPage : UserControl, IActivatablePage
         shapes.Clear();
         shapes.AddRange(CanvasShape.CreateFromConfiguration(
             services.Areas.Where(item => item.CameraId == camera.CameraId),
-            services.Doors.Where(item => item.CameraId == camera.CameraId)));
+            Array.Empty<DoorConfig>()));
         canvas.Shapes = shapes;
         canvas.SelectedShapeId = null;
-        RefreshShapeList(-1);
-        statusLabel.Text = "已载入 " + camera.CameraName + " 的 " + shapes.Count + " 个区域/出入口配置。";
+        RefreshShapeList(shapes.Count > 0 ? 0 : -1);
+        statusLabel.Text = "已载入 " + camera.CameraName + " 的 " + shapes.Count + " 个区域。";
     }
 
     private void RefreshShapeList(int select_index)
@@ -92,11 +89,7 @@ public partial class AreaSettingPage : UserControl, IActivatablePage
         if (canvas.SelectedShapeId != shape.Id) canvas.SelectedShapeId = shape.Id;
         isUpdatingEditor = true;
         nameBox.Text = shape.Name;
-        reversedCheck.Checked = shape.IsReversed;
-        timeoutBox.Value = Math.Clamp(shape.CrossingTimeoutMs, (int)timeoutBox.Minimum, (int)timeoutBox.Maximum);
-        bool is_line = shape.Kind != CanvasShapeKind.Area;
-        reversedCheck.Enabled = is_line;
-        timeoutBox.Enabled = is_line;
+        enabledCheck.Checked = shape.IsEnabled;
         isUpdatingEditor = false;
     }
 
@@ -116,43 +109,29 @@ public partial class AreaSettingPage : UserControl, IActivatablePage
         isUpdatingEditor = false;
     }
 
-    private void ReversedCheck_CheckedChanged(object? sender, EventArgs e)
+    private void EnabledCheck_CheckedChanged(object? sender, EventArgs e)
     {
         if (isUpdatingEditor || shapeList.SelectedIndex < 0 || shapeList.SelectedIndex >= shapes.Count) return;
-        shapes[shapeList.SelectedIndex].IsReversed = reversedCheck.Checked;
-        canvas.Invalidate();
-    }
-
-    private void TimeoutBox_ValueChanged(object? sender, EventArgs e)
-    {
-        if (isUpdatingEditor || shapeList.SelectedIndex < 0 || shapeList.SelectedIndex >= shapes.Count) return;
-        shapes[shapeList.SelectedIndex].CrossingTimeoutMs = (int)timeoutBox.Value;
+        shapes[shapeList.SelectedIndex].IsEnabled = enabledCheck.Checked;
+        RefreshShapeList(shapeList.SelectedIndex);
     }
 
     private void Canvas_ShapeCompleted(object? sender, CanvasShape shape)
     {
-        if (shape.Kind == CanvasShapeKind.Area)
-        {
-            shape.Name = "区域" + (shapes.Count(item => item.Kind == CanvasShapeKind.Area) + 1);
-            shape.Color = Color.FromArgb(46, 134, 193);
-        }
-        else
-        {
-            shape.Name = "门口" + (shapes.Count(item => item.Kind != CanvasShapeKind.Area) + 1);
-            shape.Color = Color.FromArgb(230, 126, 34);
-            shape.CrossingTimeoutMs = services?.Settings.Tracking.CrossingTimeoutMs ?? 5000;
-        }
+        shape.Name = "区域" + (shapes.Count + 1);
+        shape.Color = Color.FromArgb(46, 134, 193);
+        shape.IsEnabled = true;
         shape.Id = "new-" + Guid.NewGuid().ToString("N");
         shapes.Add(shape);
         RefreshShapeList(shapes.Count - 1);
-        statusLabel.Text = "已新增：" + shape.DisplayText + "。请填写名称并点击“保存全部”。";
+        statusLabel.Text = "已新增：" + shape.DisplayText + "。请填写名称并点击“保存区域”。";
     }
 
     private void OnShapeEdited()
     {
         canvas.Invalidate();
         if (shapeList.SelectedIndex >= 0) RefreshShapeList(shapeList.SelectedIndex);
-        statusLabel.Text = "几何已修改，请点击“保存全部”写入数据库。";
+        statusLabel.Text = "几何已修改，请点击“保存区域”写入数据库。";
     }
 
     private void DeleteSelectedShape()
@@ -163,7 +142,7 @@ public partial class AreaSettingPage : UserControl, IActivatablePage
         shapes.RemoveAt(index);
         canvas.SelectedShapeId = null;
         RefreshShapeList(Math.Min(index, shapes.Count - 1));
-        statusLabel.Text = "已从列表移除：" + name + "。点击“保存全部”后生效。";
+        statusLabel.Text = "已从列表移除：" + name + "。点击“保存区域”后生效。";
     }
 
     private void LoadReferenceFrame()
@@ -203,53 +182,29 @@ public partial class AreaSettingPage : UserControl, IActivatablePage
         try
         {
             List<AreaConfig> area_configs = new();
-            List<DoorConfig> door_configs = new();
             foreach (CanvasShape shape in shapes)
             {
-                if (string.IsNullOrWhiteSpace(shape.Name)) throw new InvalidOperationException("存在未命名的区域或门口，请填写名称。");
-                if (shape.Kind == CanvasShapeKind.Area)
+                if (string.IsNullOrWhiteSpace(shape.Name)) throw new InvalidOperationException("存在未命名的区域，请填写名称。");
+                AreaConfig area = new()
                 {
-                    AreaConfig area = new()
-                    {
-                        AreaId = shape.Id.StartsWith("new-", StringComparison.Ordinal) ? "Area-" + Guid.NewGuid().ToString("N")[..6] : shape.Id,
-                        CameraId = camera.CameraId, AreaName = shape.Name,
-                        Polygon = shape.Points.ToList(), Color = ColorTranslator.ToHtml(shape.Color),
-                        IsEnabled = true, ConfigVersion = 1, UpdatedAt = DateTimeOffset.Now.ToString("O")
-                    };
-                    area.Validate();
-                    area_configs.Add(area);
-                    shape.Id = area.AreaId;
-                }
-                else
-                {
-                    DoorConfig door = new()
-                    {
-                        DoorId = shape.Id.StartsWith("new-", StringComparison.Ordinal) ? "Door-" + Guid.NewGuid().ToString("N")[..6] : shape.Id,
-                        CameraId = camera.CameraId, DoorName = shape.Name,
-                        CountMode = shape.Kind == CanvasShapeKind.SingleLine ? CountMode.SingleLine : CountMode.DoubleLine,
-                        InnerLine = shape.Points.ToList(), OuterLine = shape.OuterPoints.ToList(),
-                        IsDirectionReversed = shape.IsReversed, CrossingTimeoutMs = shape.CrossingTimeoutMs,
-                        IsEnabled = true, ConfigVersion = 1, UpdatedAt = DateTimeOffset.Now.ToString("O")
-                    };
-                    door.Validate();
-                    door_configs.Add(door);
-                    shape.Id = door.DoorId;
-                }
+                    AreaId = shape.Id.StartsWith("new-", StringComparison.Ordinal) ? "Area-" + Guid.NewGuid().ToString("N")[..6] : shape.Id,
+                    CameraId = camera.CameraId, AreaName = shape.Name,
+                    Polygon = shape.Points.ToList(), Color = ColorTranslator.ToHtml(shape.Color),
+                    IsEnabled = shape.IsEnabled, ConfigVersion = 1, UpdatedAt = DateTimeOffset.Now.ToString("O")
+                };
+                area.Validate();
+                area_configs.Add(area);
+                shape.Id = area.AreaId;
             }
 
             foreach (AreaConfig area in area_configs) await services.Database.SaveAreaAsync(area);
-            foreach (DoorConfig door in door_configs) await services.Database.SaveDoorAsync(door);
             foreach (AreaConfig existing in services.Areas.Where(item => item.CameraId == camera.CameraId))
             {
                 if (area_configs.All(item => item.AreaId != existing.AreaId)) await services.Database.DeleteAreaAsync(existing.AreaId);
             }
-            foreach (DoorConfig existing in services.Doors.Where(item => item.CameraId == camera.CameraId))
-            {
-                if (door_configs.All(item => item.DoorId != existing.DoorId)) await services.Database.DeleteDoorAsync(existing.DoorId);
-            }
             await services.ReloadConfigurationAsync();
             LoadShapesFromServices();
-            statusLabel.Text = "已保存 " + camera.CameraName + " 的区域与出入口配置。";
+            statusLabel.Text = "已保存 " + camera.CameraName + " 的 " + area_configs.Count + " 个区域（计数线不受影响）。";
             services.ReportStatus("已保存区域配置：" + camera.CameraName);
         }
         catch (Exception exception)
@@ -258,4 +213,3 @@ public partial class AreaSettingPage : UserControl, IActivatablePage
         }
     }
 }
-

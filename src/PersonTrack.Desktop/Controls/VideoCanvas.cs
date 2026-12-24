@@ -20,6 +20,7 @@ public sealed class VideoCanvas : Control
     private Bitmap? frame;
     private IReadOnlyList<CanvasShape> shapes = Array.Empty<CanvasShape>();
     private IReadOnlyList<TrackOverlay> tracks = Array.Empty<TrackOverlay>();
+    private ReplayOverlay? replay;
     private CanvasTool tool = CanvasTool.None;
     private readonly List<PixelPoint> pending = new();
     private PixelPoint? preview_point;
@@ -62,6 +63,13 @@ public sealed class VideoCanvas : Control
     {
         get => tracks;
         set { tracks = value; Invalidate(); }
+    }
+
+    /// <summary>历史回放时绘制的轨迹与事件标记；为 null 时不绘制。</summary>
+    public ReplayOverlay? Replay
+    {
+        get => replay;
+        set { replay = value; Invalidate(); }
     }
 
     public CanvasTool Tool
@@ -148,6 +156,7 @@ public sealed class VideoCanvas : Control
         graphics.SetClip(image_rect);
         foreach (CanvasShape shape in shapes) DrawShape(graphics, shape);
         foreach (TrackOverlay track in tracks) DrawTrack(graphics, track);
+        if (replay != null) DrawReplay(graphics, replay);
         graphics.ResetClip();
         DrawPending(graphics);
         DrawHint(graphics);
@@ -273,6 +282,34 @@ public sealed class VideoCanvas : Control
         using SolidBrush background = new(Color.FromArgb(210, 15, 23, 34));
         graphics.FillRectangle(background, label_rect);
         TextRenderer.DrawText(graphics, label, Font, label_rect, track.Color, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+    }
+
+    /// <summary>回放叠加：半透明轨迹线 + 当前脚底位置实心点 + 事件位置圆环标记。</summary>
+    private void DrawReplay(Graphics graphics, ReplayOverlay overlay)
+    {
+        if (overlay.Trail.Count >= 2)
+        {
+            using Pen trail_pen = new(Color.FromArgb(150, overlay.Color), 2f);
+            graphics.DrawLines(trail_pen, ToClientPoints(overlay.Trail));
+        }
+        if (overlay.CurrentPoint.HasValue)
+        {
+            PointF current = ToClient(overlay.CurrentPoint.Value);
+            using SolidBrush dot = new(overlay.Color);
+            graphics.FillEllipse(dot, current.X - 6, current.Y - 6, 12, 12);
+            using Pen ring = new(Color.White, 1.5f);
+            graphics.DrawEllipse(ring, current.X - 6, current.Y - 6, 12, 12);
+        }
+        if (overlay.EventPoint.HasValue)
+        {
+            PointF event_point = ToClient(overlay.EventPoint.Value);
+            using Pen marker = new(Color.FromArgb(255, 80, 80), 2.5f);
+            graphics.DrawEllipse(marker, event_point.X - 11, event_point.Y - 11, 22, 22);
+            graphics.DrawLine(marker, event_point.X - 16, event_point.Y, event_point.X + 16, event_point.Y);
+            graphics.DrawLine(marker, event_point.X, event_point.Y - 16, event_point.X, event_point.Y + 16);
+            if (overlay.EventLabel.Length > 0)
+                DrawLabel(graphics, overlay.EventLabel, overlay.EventPoint.Value, Color.FromArgb(255, 120, 120));
+        }
     }
 
     private void DrawPending(Graphics graphics)

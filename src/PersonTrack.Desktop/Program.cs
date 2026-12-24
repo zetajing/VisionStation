@@ -17,6 +17,13 @@ internal static class Program
             PersonTrackPaths paths = PersonTrackPaths.CreateDefault();
             using ApplicationServices services = new(paths);
             services.InitializeAsync().GetAwaiter().GetResult();
+            if (args.Length == 3 && args[0] == "--analyze-check")
+            {
+                // 真实录像实测：与界面“开始分析”同一管线，输出截图与报告后退出。
+                Environment.ExitCode = Diagnostics.AnalyzeCheck.RunAsync(services, args[1], Path.GetFullPath(args[2]))
+                    .GetAwaiter().GetResult();
+                return;
+            }
             using MainForm form = new(services);
             if (args.Length == 2 && args[0] == "--render-check")
             {
@@ -32,6 +39,12 @@ internal static class Program
             {
                 Directory.CreateDirectory(args[1]);
                 File.WriteAllText(Path.Combine(args[1], "render-error.txt"), exception.ToString());
+            }
+            else if (args.Length == 3 && args[0] == "--analyze-check")
+            {
+                // 实测模式不弹模态框，错误落盘便于自动化查看。
+                Directory.CreateDirectory(args[2]);
+                File.WriteAllText(Path.Combine(args[2], "analyze-error.txt"), exception.ToString());
             }
             else
             {

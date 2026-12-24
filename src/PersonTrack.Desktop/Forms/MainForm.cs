@@ -15,6 +15,7 @@ public partial class MainForm : Form
     private string statusMessage = "就绪";
     private MonitorPage monitorPage = null!;
     private AreaSettingPage areaPage = null!;
+    private DoorSettingPage doorPage = null!;
     private HistoryPage historyPage = null!;
     private StatisticsPage statisticsPage = null!;
     private CamerasPage camerasPage = null!;
@@ -33,6 +34,7 @@ public partial class MainForm : Form
         this.services = services;
         monitorPage = new MonitorPage(services);
         areaPage = new AreaSettingPage(services);
+        doorPage = new DoorSettingPage(services);
         historyPage = new HistoryPage(services);
         statisticsPage = new StatisticsPage(services);
         camerasPage = new CamerasPage(services);
@@ -41,6 +43,7 @@ public partial class MainForm : Form
         pageMap["实时监控"] = monitorPage;
         pageMap["录像分析"] = monitorPage;
         pageMap["区域设置"] = areaPage;
+        pageMap["计数线设置"] = doorPage;
         pageMap["进出记录"] = historyPage;
         pageMap["行程记录"] = historyPage;
         pageMap["数据统计"] = statisticsPage;
@@ -59,7 +62,7 @@ public partial class MainForm : Form
 
     private void AddNavigation()
     {
-        foreach (string name in new[] { "实时监控", "录像分析", "区域设置", "进出记录", "行程记录", "数据统计", "摄像头", "系统设置" })
+        foreach (string name in new[] { "实时监控", "录像分析", "区域设置", "计数线设置", "进出记录", "行程记录", "数据统计", "摄像头", "系统设置" })
         {
             Button button = new()
             {
@@ -97,6 +100,9 @@ public partial class MainForm : Form
 
     /// <summary>供离线渲染验证调用合成演示场景。</summary>
     public Task RunMonitorDemoAsync() => monitorPage.RunDemoForCheckAsync();
+
+    /// <summary>供离线渲染验证调用历史记录双击回放入口。</summary>
+    public Task OpenHistoryReplayForCheckAsync(int row_index) => historyPage.OpenReplayForCheckAsync(row_index);
 
     private void UpdateClock()
     {
