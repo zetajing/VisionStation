@@ -15,6 +15,7 @@ public sealed class PersonAnalysisEngine
         public DateTimeOffset LastSeenAt;
         public long LastVideoOffsetMs;
         public PixelPoint LastFoot;
+        public float LastCountingY;
         public BoundingBox LastBox;
         public List<PixelPoint> Trail = new();
         public bool IsLost;
@@ -91,6 +92,8 @@ public sealed class PersonAnalysisEngine
                 result.TrackEvents.Add(CreateTrackEvent(TrackEventKind.Recovered, key, frame, person));
             }
 
+            PixelPoint counting_foot = GetCountingFoot(track, person.BoundingBox, frame.VideoTime);
+            track.LastCountingY = counting_foot.Y;
             track.LastSeenAt = frame.VideoTime;
             track.LastVideoOffsetMs = frame.VideoOffsetMs;
             track.LastFoot = person.FootPoint;
@@ -111,7 +114,7 @@ public sealed class PersonAnalysisEngine
             foreach (DoorCounter counter in door_counters.Values)
             {
                 if (!string.Equals(counter.Door.CameraId, frame.CameraId, StringComparison.Ordinal)) continue;
-                DoorCounterResult door_result = counter.Update(key, person.FootPoint, frame.VideoTime,
+                DoorCounterResult door_result = counter.Update(key, counting_foot, frame.VideoTime,
                     frame.VideoOffsetMs, identity.PersonId, identity.PersonName);
                 result.DoorEvents.AddRange(door_result.Events);
                 result.Reviews.AddRange(door_result.Reviews);
@@ -151,6 +154,23 @@ public sealed class PersonAnalysisEngine
         }
 
         return result;
+    }
+
+    private PixelPoint GetCountingFoot(TrackState track, BoundingBox box, DateTimeOffset time)
+    {
+        BoundingBox previous = track.LastBox;
+        if (!previous.IsValid || (time - track.LastSeenAt).TotalMilliseconds >= settings.TrackLostTimeoutMs)
+            return box.FootPoint;
+
+        // 手推车或遮挡可能使框底连续反向跳动。与上次用于计数的位置比较累计偏移，
+        // 避免后续小幅跳动绕过防抖。框顶和框底恢复同向或框高稳定后再采用实际位置。
+        float top_delta = box.Top - previous.Top;
+        float bottom_delta = box.Bottom - previous.Bottom;
+        bool is_box_stretching = top_delta * bottom_delta <= 0 && bottom_delta != 0;
+        if (is_box_stretching && MathF.Abs(box.Bottom - track.LastCountingY) > settings.LineDebounceDistancePx)
+            return new PixelPoint(box.FootPoint.X, track.LastCountingY);
+
+        return box.FootPoint;
     }
 
     public IReadOnlyList<TrackSnapshot> GetTrackSnapshots()

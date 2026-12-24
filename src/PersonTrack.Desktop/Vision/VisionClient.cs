@@ -72,7 +72,7 @@ public sealed class VisionClient : IDisposable
         response.EnsureSuccessStatusCode();
     }
 
-    /// <summary>连接 /ws/tasks/{taskId}，逐帧返回人员坐标；收到 finished 或连接关闭时结束。</summary>
+    /// <summary>逐帧返回人员坐标，收到服务端完成确认并核对帧数后才正常结束。</summary>
     public async IAsyncEnumerable<PersonFrame> StreamFramesAsync(string task_id,
         [EnumeratorCancellation] CancellationToken cancellation_token)
     {
@@ -85,10 +85,15 @@ public sealed class VisionClient : IDisposable
         await socket.ConnectAsync(builder.Uri, cancellation_token);
         byte[] buffer = new byte[64 * 1024];
         using MemoryStream message = new();
+        long received_frames = 0;
         while (!cancellation_token.IsCancellationRequested)
         {
             WebSocketReceiveResult result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellation_token);
-            if (result.MessageType == WebSocketMessageType.Close) yield break;
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                cancellation_token.ThrowIfCancellationRequested();
+                throw new InvalidDataException("AI 连接提前关闭，未收到任务完成确认，分析记录可能不完整。");
+            }
             message.Write(buffer, 0, result.Count);
             if (!result.EndOfMessage) continue;
 
@@ -97,8 +102,10 @@ public sealed class VisionClient : IDisposable
             string message_type = ReadStringProperty(text, "type");
             if (message_type == "frame")
             {
-                PersonFrame? frame = JsonSerializer.Deserialize<PersonFrame>(text, JSON_OPTIONS);
-                if (frame != null) yield return frame;
+                PersonFrame frame = JsonSerializer.Deserialize<PersonFrame>(text, JSON_OPTIONS)
+                    ?? throw new InvalidDataException("AI 返回了空的分析帧。");
+                received_frames++;
+                yield return frame;
             }
             else if (message_type == "error")
             {
@@ -106,6 +113,15 @@ public sealed class VisionClient : IDisposable
             }
             else if (message_type == "finished")
             {
+                // 服务端主动停止也会发送 finished，不能将部分数据标记为完整录像。
+                string status = ReadStringProperty(text, "status");
+                if (status == "stopped") throw new OperationCanceledException("AI 服务已停止任务。");
+                if (status != "completed") throw new InvalidDataException("AI 任务未正常完成，状态：" + status);
+
+                using JsonDocument document = JsonDocument.Parse(text);
+                long expected_frames = document.RootElement.GetProperty("frames").GetInt64();
+                if (received_frames != expected_frames)
+                    throw new InvalidDataException($"分析帧数不一致，AI 处理 {expected_frames} 帧，收到 {received_frames} 帧。");
                 yield break;
             }
         }

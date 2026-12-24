@@ -144,6 +144,8 @@ public partial class MonitorPage : UserControl, IActivatablePage
             capture?.Dispose();
             capture = next;
             loadedSource = path;
+            canvas.Tracks = Array.Empty<TrackOverlay>();
+            canvas.Shapes = Array.Empty<CanvasShape>();
             sourceBox.Text = path;
             sourceFps = capture.Fps;
             totalFrames = capture.FrameCount;
@@ -171,7 +173,19 @@ public partial class MonitorPage : UserControl, IActivatablePage
     {
         if (capture is null) return;
         if (totalFrames > 0) index = Math.Clamp(index, 0, totalFrames - 1);
-        capture.Set(VideoCaptureProperties.PosFrames, index);
+        // 本地分析通常按固定步长向前抽帧。顺序跳过中间帧，避免每次定位都从关键帧重新解码。
+        long skipped_frames = index - currentFrameIndex - 1;
+        if (isAnalyzing && totalFrames > 0 && skipped_frames >= 0 && skipped_frames < sourceFps)
+        {
+            for (long i = 0; i < skipped_frames; i++)
+            {
+                if (!capture.Grab()) throw new InvalidDataException($"视频跳帧失败，目标帧 {index}。");
+            }
+        }
+        else
+        {
+            capture.Set(VideoCaptureProperties.PosFrames, index);
+        }
         using Mat mat = new();
         if (!capture.Read(mat) || mat.Empty()) return;
         SetCanvasFrame(mat);
@@ -315,6 +329,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
         currentCameraId = GetCameraId();
         currentSessionId = "S-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4];
         engine = services.CreateEngine(currentCameraId);
+        canvas.Shapes = CanvasShape.CreateFromConfiguration(engine.Areas.Where(area => area.IsEnabled), engine.Doors);
         UpdateStats();
 
         string source_type = source.StartsWith("rtsp", StringComparison.OrdinalIgnoreCase) ? "Rtsp" : "LocalFile";
@@ -354,9 +369,16 @@ public partial class MonitorPage : UserControl, IActivatablePage
             aiStatusLabel.Text = "AI 服务：运行中";
             services.ReportStatus("分析中：" + currentSessionId);
             await foreach (PersonFrame frame in client.StreamFramesAsync(activeTaskId, cancellation_token))
+            {
                 await ProcessAnalysisFrameAsync(frame, cancellation_token);
+                // 只统计已完成处理和写库的分析帧，抽帧后不能直接使用原始视频帧号。
+                session.FrameCount++;
+            }
             session.Status = cancellation_token.IsCancellationRequested ? "Stopped" : "Completed";
-            services.ReportStatus("分析结束：" + currentSessionId + "，进入 " + enterCount + "，离开 " + exitCount);
+            string summary = engine.Doors.Count == 0
+                ? "未配置计数线，未统计进出"
+                : "进入 " + enterCount + "，离开 " + exitCount;
+            services.ReportStatus("分析结束：" + currentSessionId + "，" + summary);
         }
         catch (OperationCanceledException)
         {
@@ -419,7 +441,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
                 area_event.AreaName, area_event.Kind == AreaEventKind.Enter ? "进入区域" : "离开区域");
         }
 
-        UpdateOverlays();
+        UpdateOverlays(frame);
         UpdateStats();
         aiStatusLabel.Text = "AI 服务：运行中\n分析帧率：" + lastProcessingFps.ToString("0.0") + " FPS";
     }
@@ -454,13 +476,15 @@ public partial class MonitorPage : UserControl, IActivatablePage
         while (eventsTable.Rows.Count > 500) eventsTable.Rows.RemoveAt(eventsTable.Rows.Count - 1);
     }
 
-    private void UpdateOverlays()
+    private void UpdateOverlays(PersonFrame frame)
     {
         if (engine is null) { canvas.Tracks = Array.Empty<TrackOverlay>(); return; }
+        // 容忍短时遮挡时保留追踪状态，但不把上一帧的框当成当前检测结果。
+        HashSet<int> visible_ids = frame.Persons.Select(person => person.TrackId).ToHashSet();
         List<TrackOverlay> overlays = new();
         foreach (TrackSnapshot snapshot in engine.GetTrackSnapshots())
         {
-            if (snapshot.IsLost) continue;
+            if (snapshot.IsLost || !visible_ids.Contains(snapshot.Key.TrackId)) continue;
             overlays.Add(new TrackOverlay
             {
                 TrackId = snapshot.Key.TrackId,
@@ -478,9 +502,18 @@ public partial class MonitorPage : UserControl, IActivatablePage
         StringBuilder builder = new();
         builder.AppendLine("当前画面人数：" + currentPersonCount);
         builder.AppendLine();
-        builder.AppendLine("进入人次：" + enterCount);
-        builder.AppendLine("离开人次：" + exitCount);
-        builder.AppendLine("净进入量：" + (enterCount - exitCount));
+        if (engine != null && engine.Doors.Count == 0)
+        {
+            builder.AppendLine("未配置计数线，无法统计进出。");
+            builder.AppendLine("请在“区域设置”中绘制并保存");
+            builder.AppendLine("单线或双线后重新分析。");
+        }
+        else
+        {
+            builder.AppendLine("进入人次：" + enterCount);
+            builder.AppendLine("离开人次：" + exitCount);
+            builder.AppendLine("净进入量：" + (enterCount - exitCount));
+        }
         builder.AppendLine();
         builder.AppendLine("各区域当前检测人数：");
         if (engine is null)
@@ -554,7 +587,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
                     AddEventRow(area_event.EventTime, "ID:" + area_event.TrackId.ToString("D3"), area_event.CameraId,
                         area_event.AreaName, area_event.Kind == AreaEventKind.Enter ? "进入区域" : "离开区域");
                 }
-                UpdateOverlays();
+                UpdateOverlays(frame);
                 UpdateStats();
                 aiStatusLabel.Text = "演示数据：未连接 AI 服务\n（仅演示，不写入数据库）";
                 await Task.Delay(35);

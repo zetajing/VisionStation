@@ -25,12 +25,18 @@ public sealed class PersonTrackRecorder
         foreach (DoorReviewRecord item in result.Reviews)
             await database.InsertReviewAsync(item, cancellation_token);
 
-        if (result.TrajectorySamples.Count > 0)
+        // 丢失时没有坐标点，恢复时也可能尚未到采样间隔。状态变化要独立写入轨迹表。
+        if (result.TrajectorySamples.Count > 0 || result.TrackEvents.Count > 0)
         {
-            Dictionary<TrackKey, TrackSnapshot> snapshots = engine.GetTrackSnapshots().ToDictionary(snapshot => snapshot.Key);
+            HashSet<TrackKey> changed_tracks = new();
             foreach (TrajectorySample sample in result.TrajectorySamples)
+                changed_tracks.Add(sample.Key);
+            foreach (TrackEvent item in result.TrackEvents)
+                changed_tracks.Add(new TrackKey(item.CameraId, item.SessionId, item.TrackId));
+
+            foreach (TrackSnapshot snapshot in engine.GetTrackSnapshots())
             {
-                if (snapshots.TryGetValue(sample.Key, out TrackSnapshot? snapshot))
+                if (changed_tracks.Contains(snapshot.Key))
                     await database.UpsertTrajectoryAsync(snapshot, cancellation_token);
             }
             await database.InsertTrajectorySamplesAsync(result.TrajectorySamples, cancellation_token);

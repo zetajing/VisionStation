@@ -12,6 +12,7 @@ public partial class MainForm : Form
     private readonly System.Windows.Forms.Timer clockTimer = new();
     private readonly TaskCompletionSource initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly DateTime startedAt = DateTime.Now;
+    private string statusMessage = "就绪";
     private MonitorPage monitorPage = null!;
     private AreaSettingPage areaPage = null!;
     private HistoryPage historyPage = null!;
@@ -99,15 +100,19 @@ public partial class MainForm : Form
 
     private void UpdateClock()
     {
-        clockLabel.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+        DateTime now = DateTime.Now;
+        clockLabel.Text = now.ToString("yyyy-MM-dd HH:mm:ss");
+        // 长时间分析同一段录像时，状态消息不变，运行时长仍需每秒刷新。
+        TimeSpan elapsed = now - startedAt;
+        footerLabel.Text = $"{statusMessage}    运行：{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
     }
 
     private void OnStatusChanged(string message)
     {
         if (IsDisposed) return;
         if (InvokeRequired) { BeginInvoke(new Action(() => OnStatusChanged(message))); return; }
-        TimeSpan elapsed = DateTime.Now - startedAt;
-        footerLabel.Text = message + "    运行：" + ((int)elapsed.TotalHours).ToString("00") + ":" + elapsed.Minutes.ToString("00") + ":" + elapsed.Seconds.ToString("00");
+        statusMessage = message;
+        UpdateClock();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

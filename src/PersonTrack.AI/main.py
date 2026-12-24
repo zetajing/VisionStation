@@ -186,6 +186,8 @@ async def task_stream(websocket: WebSocket, task_id: str) -> None:
             if message.get("type") == "finished":
                 break
     except WebSocketDisconnect:
+        # 每个任务只有一个结果接收端。断开后停止读帧，避免无人消费时继续推理并阻塞队列。
+        task.stop_event.set()
         LOGGER.info("WebSocket 客户端断开：%s", task_id)
 
 

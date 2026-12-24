@@ -101,6 +101,35 @@ public sealed class EngineTests
     }
 
     [TestCase]
+    public void CartBoxJumpDoesNotCountAsReturnButRealReturnStillCounts()
+    {
+        DoorConfig door = TestData.SingleDoor();
+        door.InnerLine = new List<PixelPoint> { new(0, 285), new(959, 285) };
+        PersonAnalysisEngine engine = new(Array.Empty<AreaConfig>(), new[] { door }, new PersonTrackSettings());
+
+        // 录像中行人持续向上走，检测框短暂包含手推车，框底从 260 跳到 294 后恢复。
+        (int Top, int Bottom)[] boxes =
+        {
+            (226, 299), (221, 289), (217, 283), (214, 279), (209, 273),
+            (205, 268), (202, 268), (197, 260), (192, 286), (189, 294), (184, 266), (181, 249)
+        };
+        List<DoorEvent> events = new();
+        for (int i = 0; i < boxes.Length; i++)
+        {
+            (int top, int bottom) = boxes[i];
+            PersonResult person = new() { TrackId = 1, BoundingBox = new BoundingBox(480, top, 40, bottom - top) };
+            FrameAnalysisResult result = engine.ProcessFrame(TestData.Frame("S1", i, i * 167, person));
+            events.AddRange(result.DoorEvents);
+        }
+        Check.Equal(DoorDirection.Enter, Check.Single(events).Direction);
+
+        // 人员真正折返时，框顶和框底一起向下移动。
+        PersonResult returning = new() { TrackId = 1, BoundingBox = new BoundingBox(480, 235, 40, 68) };
+        FrameAnalysisResult exit = engine.ProcessFrame(TestData.Frame("S1", boxes.Length, boxes.Length * 167, returning));
+        Check.Equal(DoorDirection.Exit, Check.Single(exit.DoorEvents).Direction);
+    }
+
+    [TestCase]
     public void EngineProducesDoorEventsFromFrames()
     {
         PersonAnalysisEngine engine = new(Array.Empty<AreaConfig>(), new[] { TestData.DoubleDoor() }, new PersonTrackSettings());

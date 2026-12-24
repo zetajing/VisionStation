@@ -228,6 +228,26 @@ public sealed class DatabaseTests : IDisposable
     }
 
     [TestCase]
+    public async Task RecorderUpdatesLostAndRecoveredStatusBetweenSamples()
+    {
+        PersonTrackSettings settings = new() { TrackLostTimeoutMs = 1000, TrajectorySaveIntervalMs = 3000 };
+        PersonAnalysisEngine engine = new(Array.Empty<AreaConfig>(), Array.Empty<DoorConfig>(), settings);
+        PersonTrackRecorder recorder = new(database);
+        using SqliteConnection connection = new("Data Source=" + database.DatabasePath);
+        await connection.OpenAsync();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT IsLost FROM Trajectory WHERE TrajectoryId = 'C1-S1-TR00001';";
+
+        await recorder.RecordAsync(engine.ProcessFrame(TestData.Frame("S1", 0, 0, TestData.Person(1, 20, 30))), engine);
+        await recorder.RecordAsync(engine.ProcessFrame(TestData.Frame("S1", 1, 1100)), engine);
+        Check.Equal(1L, (long)(await command.ExecuteScalarAsync())!);
+
+        await recorder.RecordAsync(engine.ProcessFrame(TestData.Frame("S1", 2, 1200, TestData.Person(1, 30, 40))), engine);
+        Check.Equal(0L, (long)(await command.ExecuteScalarAsync())!);
+        Check.Equal(1, (await database.ReadTrajectoryPointsAsync("C1-S1-TR00001")).Count);
+    }
+
+    [TestCase]
     public async Task RecorderPersistsEngineEventsJourneysAndTrajectorySamples()
     {
         PersonTrackSettings settings = new() { AreaConfirmMs = 0, TrajectorySaveIntervalMs = 200 };

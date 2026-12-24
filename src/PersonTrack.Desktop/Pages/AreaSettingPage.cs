@@ -62,36 +62,13 @@ public partial class AreaSettingPage : UserControl, IActivatablePage
     {
         if (services is null || cameraCombo.SelectedItem is not CameraConfig camera) return;
         shapes.Clear();
-        foreach (AreaConfig area in services.Areas.Where(item => item.CameraId == camera.CameraId))
-        {
-            shapes.Add(new CanvasShape
-            {
-                Id = area.AreaId, Kind = CanvasShapeKind.Area, Name = area.AreaName,
-                Points = area.Polygon.ToList(), Color = ParseColor(area.Color)
-            });
-        }
-        foreach (DoorConfig door in services.Doors.Where(item => item.CameraId == camera.CameraId))
-        {
-            shapes.Add(new CanvasShape
-            {
-                Id = door.DoorId,
-                Kind = door.CountMode == CountMode.SingleLine ? CanvasShapeKind.SingleLine : CanvasShapeKind.DoubleLine,
-                Name = door.DoorName,
-                Points = door.InnerLine.ToList(), OuterPoints = door.OuterLine.ToList(),
-                IsReversed = door.IsDirectionReversed, CrossingTimeoutMs = door.CrossingTimeoutMs,
-                Color = Color.FromArgb(230, 126, 34)
-            });
-        }
+        shapes.AddRange(CanvasShape.CreateFromConfiguration(
+            services.Areas.Where(item => item.CameraId == camera.CameraId),
+            services.Doors.Where(item => item.CameraId == camera.CameraId)));
         canvas.Shapes = shapes;
         canvas.SelectedShapeId = null;
         RefreshShapeList(-1);
         statusLabel.Text = "已载入 " + camera.CameraName + " 的 " + shapes.Count + " 个区域/出入口配置。";
-    }
-
-    private static Color ParseColor(string text)
-    {
-        try { return ColorTranslator.FromHtml(text); }
-        catch (Exception) { return Color.FromArgb(46, 134, 193); }
     }
 
     private void RefreshShapeList(int select_index)

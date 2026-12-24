@@ -32,6 +32,44 @@ public sealed class CanvasShape
     public string? OutsideAreaId { get; set; }
     public int CrossingTimeoutMs { get; set; } = 5000;
 
+    // 设置页和监控页共用原始像素坐标，编辑副本不改变正在分析的规则。
+    internal static List<CanvasShape> CreateFromConfiguration(IEnumerable<AreaConfig> areas, IEnumerable<DoorConfig> doors)
+    {
+        List<CanvasShape> shapes = new();
+        foreach (AreaConfig area in areas)
+        {
+            shapes.Add(new CanvasShape
+            {
+                Id = area.AreaId,
+                Kind = CanvasShapeKind.Area,
+                Name = area.AreaName,
+                Points = area.Polygon.ToList(),
+                Color = ParseColor(area.Color)
+            });
+        }
+        foreach (DoorConfig door in doors)
+        {
+            shapes.Add(new CanvasShape
+            {
+                Id = door.DoorId,
+                Kind = door.CountMode == CountMode.SingleLine ? CanvasShapeKind.SingleLine : CanvasShapeKind.DoubleLine,
+                Name = door.DoorName,
+                Points = door.InnerLine.ToList(),
+                OuterPoints = door.OuterLine.ToList(),
+                IsReversed = door.IsDirectionReversed,
+                CrossingTimeoutMs = door.CrossingTimeoutMs,
+                Color = Color.FromArgb(230, 126, 34)
+            });
+        }
+        return shapes;
+    }
+
+    private static Color ParseColor(string text)
+    {
+        try { return ColorTranslator.FromHtml(text); }
+        catch (Exception) { return Color.FromArgb(46, 134, 193); }
+    }
+
     public string DisplayText
     {
         get
