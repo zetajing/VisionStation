@@ -63,6 +63,7 @@ internal static class AnalyzeCheck
         int enter_count = 0, exit_count = 0, area_event_count = 0, journey_count = 0, review_count = 0;
         DoorEvent? first_door_event = null;
         double last_fps = 0;
+        string inference_device = "";
         DateTime started = DateTime.Now;
         await foreach (PersonFrame frame in client.StreamFramesAsync(task_id, cancellation.Token))
         {
@@ -70,6 +71,7 @@ internal static class AnalyzeCheck
             await services.Recorder.RecordAsync(result, engine, cancellation.Token);
             session.FrameCount++;
             last_fps = frame.ProcessingFps;
+            inference_device = frame.InferenceDevice;
             enter_count += result.DoorEvents.Count(item => item.Direction == DoorDirection.Enter);
             exit_count += result.DoorEvents.Count(item => item.Direction == DoorDirection.Exit);
             area_event_count += result.AreaEvents.Count;
@@ -125,6 +127,7 @@ internal static class AnalyzeCheck
             Journeys = journey_count,
             Reviews = review_count,
             ProcessingFps = Math.Round(last_fps, 2),
+            InferenceDevice = inference_device,
             ElapsedSeconds = Math.Round((DateTime.Now - started).TotalSeconds, 1),
             ReplayCaptured = replay_ok
         }, new JsonSerializerOptions { WriteIndented = true }));

@@ -87,6 +87,10 @@ try {
 
         & (Join-Path $python_path 'python.exe') -B -c "import main, uvicorn, cv2, torch, torchvision, lap, ultralytics"
         if ($LASTEXITCODE -ne 0) { throw '包内 Python 加载 AI 依赖失败，已停止打包。' }
+        # 提前导出 Intel GPU 模型，目标机仅需编译本机驱动对应的内核。
+        $export = 'from main import DEFAULT_MODEL_PATH; from person_detector import export_openvino; export_openvino(DEFAULT_MODEL_PATH)'
+        & (Join-Path $python_path 'python.exe') -B -c $export
+        if ($LASTEXITCODE -ne 0) { throw 'OpenVINO 模型导出失败。' }
     }
 
     $archive_path = $package_path + '.zip'

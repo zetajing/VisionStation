@@ -379,7 +379,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
                 AnalysisFps = services.Settings.Tracking.AnalysisFps
             };
             activeTaskId = await client.StartTaskAsync(request, cancellation_token);
-            aiStatusLabel.Text = "AI 服务：运行中";
+            aiStatusLabel.Text = "AI 服务：正在加载模型";
             services.ReportStatus("分析中：" + currentSessionId);
             await foreach (PersonFrame frame in client.StreamFramesAsync(activeTaskId, cancellation_token))
             {
@@ -433,7 +433,8 @@ public partial class MonitorPage : UserControl, IActivatablePage
             client.Dispose();
             analysisCancellation?.Dispose();
             analysisCancellation = null;
-            aiStatusLabel.Text = "AI 服务：未运行";
+            if (session.Status != "Completed" || session.FrameCount == 0)
+                aiStatusLabel.Text = "AI 服务：未分析";
         }
     }
 
@@ -468,7 +469,8 @@ public partial class MonitorPage : UserControl, IActivatablePage
         UpdateOverlays(frame);
         UpdateStats();
         UpdateAnalysisProgress(frame);
-        aiStatusLabel.Text = "AI 服务：运行中\n分析帧率：" + lastProcessingFps.ToString("0.0") + " FPS";
+        string device = string.IsNullOrEmpty(frame.InferenceDevice) ? "运行中" : frame.InferenceDevice;
+        aiStatusLabel.Text = $"AI 推理：{device}\n分析帧率：{lastProcessingFps:0.0} FPS";
     }
 
     /// <summary>根据当前分析帧号更新分析进度条、已处理帧数、用时和预计剩余时间。</summary>

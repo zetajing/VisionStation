@@ -125,6 +125,25 @@ models/                    模型目录预留
 - `SessionId` 每次分析重新生成；重连/重新分析不会串用旧会话状态。
 - 第一版“人数”是通行人次或区域估算人数，不是全天去重人数（无身份识别时无法承诺去重）。
 
+## 推理设备与测速
+
+开始分析时自动尝试 CUDA、Intel GPU（OpenVINO）、CPU。CUDA 需要支持 CUDA 的 PyTorch 和驱动。
+默认离线包使用 CPU 版 PyTorch，Intel GPU 由 OpenVINO 独立调用。首次编译可能需要几秒。
+监控页和 `/health` 的 `inferenceDevice` 显示首帧验证后的设备。GPU 探测或首帧推理失败时，
+自动模式会尝试下一设备。已输出轨迹后发生错误会报告任务失败，防止重置追踪 ID 引起重复计数。
+
+在项目根目录运行以下命令对比同一录像。计时包含解码、检测和追踪，排除桌面显示和数据库写入。
+`first_frame_seconds` 包含加载和首次编译，`steady_fps` 只统计首帧之后的速度。
+
+~~~powershell
+python scripts/Benchmark-PersonTrack.py D:\video.mp4 --device auto --output auto.json
+python scripts/Benchmark-PersonTrack.py D:\video.mp4 --device cpu --output cpu.json
+~~~
+
+手动运行 AI 服务时也可指定 `--device cpu`、`--device xpu`（Intel）或 `--device cuda`。
+强制模式在指定设备不可用时直接报错，便于诊断。不同推理后端的浮点精度可能影响临界检测框，
+请使用现场录像复核计数。
+
 ## 部署
 
 ```powershell

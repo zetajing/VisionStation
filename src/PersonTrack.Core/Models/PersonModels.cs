@@ -38,6 +38,8 @@ public sealed class PersonFrame
     public int FrameWidth { get; set; }
     public int FrameHeight { get; set; }
     public double ProcessingFps { get; set; }
+    /// <summary>首帧推理验证后的实际设备，旧版本服务未提供时为空。</summary>
+    public string InferenceDevice { get; set; } = "";
     public List<PersonResult> Persons { get; set; } = new();
 }
 

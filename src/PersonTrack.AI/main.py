@@ -97,6 +97,7 @@ class AnalysisTask:
 class TaskManager:
     def __init__(self) -> None:
         self.model_path = str(DEFAULT_MODEL_PATH)
+        self.device = "auto"
         self._tasks: dict[str, AnalysisTask] = {}
         self._detector = None
         self._detector_lock = threading.Lock()
@@ -106,11 +107,14 @@ class TaskManager:
             if self._detector is None:
                 from person_detector import PersonDetector
 
-                self._detector = PersonDetector(self.model_path)
+                self._detector = PersonDetector(self.model_path, device=self.device)
             return self._detector
 
     def is_model_loaded(self) -> bool:
-        return self._detector is not None
+        return self._detector is not None and self._detector.device != "pending"
+
+    def get_device_name(self) -> str:
+        return self._detector.device_name if self._detector is not None else "待分析"
 
     def create(self, request: TaskRequest, loop: asyncio.AbstractEventLoop) -> AnalysisTask:
         task = AnalysisTask(uuid.uuid4().hex, request, loop, self)
@@ -144,6 +148,7 @@ def health() -> dict:
         "modelPath": manager.model_path,
         "modelFileExists": Path(manager.model_path).is_file(),
         "modelLoaded": manager.is_model_loaded(),
+        "inferenceDevice": manager.get_device_name(),
         "identity": "Disabled",
     }
 
@@ -196,7 +201,9 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--model", default=str(DEFAULT_MODEL_PATH))
+    parser.add_argument("--device", choices=["auto", "cpu", "cuda", "xpu"], default="auto")
     args = parser.parse_args()
+    manager.device = args.device
     manager.model_path = str(Path(args.model).resolve())
 
     import uvicorn

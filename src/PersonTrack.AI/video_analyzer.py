@@ -79,6 +79,7 @@ class VideoAnalyzer:
                     "frameWidth": info.width,
                     "frameHeight": info.height,
                     "processingFps": round(processing_fps, 2),
+                    "inferenceDevice": self.detector.device_name,
                     "persons": [self._build_person(frame, person) for person in people],
                 }
                 analyzed += 1
