@@ -19,5 +19,19 @@
     <None Include="../PersonTrack.AI/*.py" Link="AI\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../PersonTrack.AI/requirements.txt" Link="AI\requirements.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- 工作目录可能带有低完整性标签。仅修正程序入口，确保可写入当前用户的 LocalAppData。 -->
+  <Target Name="SetPersonTrackBuildIntegrity" AfterTargets="Build"
+          Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true' and '$(UseAppHost)' == 'true'">
+    <Exec WorkingDirectory="$(TargetDir)"
+          Command="&quot;$(SystemRoot)\System32\icacls.exe&quot; &quot;$(AssemblyName).exe&quot; /setintegritylevel M"
+          StandardOutputImportance="Low" />
+  </Target>
+  <!-- 发布复制后可能重新继承目标目录的标签。 -->
+  <Target Name="SetPersonTrackPublishIntegrity" AfterTargets="Publish"
+          Condition="'$(OS)' == 'Windows_NT' and '$(UseAppHost)' == 'true'">
+    <Exec WorkingDirectory="$(PublishDir)"
+          Command="&quot;$(SystemRoot)\System32\icacls.exe&quot; &quot;$(AssemblyName).exe&quot; /setintegritylevel M"
+          StandardOutputImportance="Low" />
+  </Target>
 </Project>
 

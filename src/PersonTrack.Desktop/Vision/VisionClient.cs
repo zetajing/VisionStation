@@ -3,6 +3,7 @@ using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using PersonTrack.Core.Models;
 
 namespace PersonTrack.Desktop.Vision;
@@ -26,7 +27,9 @@ public sealed class VisionClient : IDisposable
     private static readonly JsonSerializerOptions JSON_OPTIONS = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        // Python 按名称发送身份状态，未启用人脸识别时也会返回 "Disabled"。
+        Converters = { new JsonStringEnumConverter<IdentityStatus>() }
     };
 
     private readonly HttpClient http;
