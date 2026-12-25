@@ -167,6 +167,9 @@ Windows x64 离线包完整解压后，直接双击 `app\PersonTrack.exe`，等�
 请保留 `app` 和 `python` 的相对位置，建议解压至较短的目录，避免 Windows 路径过长。
 默认地址 `http://127.0.0.1:8765` 自动启动本地 AI，退出时只关闭自己启动的进程。
 手动运行 `.\start-ai.ps1` 的服务可复用。自定义地址需自行启动对应服务。
+双击项目根目录的 `一键离线打包.bat` 即可生成离线包。打包电脑可能需要联网下载指定版本的依赖。
+Windows x64 / Python 3.12 的直接和间接依赖均在 `src/PersonTrack.AI/requirements.txt` 用 `==` 固定。
+如需升级，请手动调整相关版本，重新打包并验证模型预加载和录像分析。指定版本不可用时，请检查软件源，不要放宽版本范围。
 离线打包时 `-Python` 指定的解释器主次版本需与 `-PythonVersion` 一致，默认 3.12。
 打包脚本自动查找 Visual Studio 的 x64 VC++ 运行库，也可用 `-VcRuntimePath` 指定 `Redist\MSVC\<版本>\x64\Microsoft.VC143.CRT`。
 不带 `-Offline` 的精简包要求目标机有 Python 3.12 x64，首次启动前需联网执行 `.\install-ai.ps1`。
