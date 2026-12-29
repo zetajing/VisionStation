@@ -2,17 +2,19 @@
 
 区域、单线、双线计数完全由 C# 负责，Python 只输出 trackId、检测框和视频时间。
 """
+
 from __future__ import annotations
 
 import time
+import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Iterator, Optional
 
 from identity_provider import DisabledIdentityProvider, IdentityProvider
 from person_detector import PersonDetector
 from person_tracker import PersonTracker
-from video_reader import VideoReader
+from video_reader import StreamInterrupted, VideoReader
 
 
 @dataclass
@@ -22,28 +24,30 @@ class AnalyzerSettings:
     confidence: float = 0.35
     analysis_fps: float = 15.0
     start_ms: int = 0
-    end_ms: Optional[int] = None
+    end_ms: int | None = None
     tracker_config: str = "botsort.yaml"
+    connect_timeout_ms: int = 5000
 
 
 class VideoAnalyzer:
     """一次视频分析会话。每次调用 analyze 都对应一个新的 SessionId。"""
 
-    def __init__(self, detector: PersonDetector, identity_provider: Optional[IdentityProvider] = None):
+    def __init__(self, detector: PersonDetector, identity_provider: IdentityProvider | None = None):
         self.detector = detector
-        self.tracker = PersonTracker(detector)
         self.identity_provider = identity_provider or DisabledIdentityProvider()
 
-    def analyze(self, source: str, settings: AnalyzerSettings, stop_event=None,
-                base_time: Optional[datetime] = None) -> Iterator[dict]:
-        reader = VideoReader(source)
+    def analyze(
+        self, source: str, settings: AnalyzerSettings, stop_event=None, base_time: datetime | None = None
+    ) -> Iterator[dict]:
+        tracker = PersonTracker(self.detector, settings.tracker_config)
+        reader = VideoReader(source, settings.connect_timeout_ms)
         reader.open()
         try:
             info = reader.get_info()
             step = 1
             if info.fps > 0 and settings.analysis_fps > 0:
-                step = max(1, int(round(info.fps / settings.analysis_fps)))
-            session_id = settings.session_id or ("Session-" + datetime.now().strftime("%Y%m%d-%H%M%S"))
+                step = max(1, round(info.fps / settings.analysis_fps))
+            session_id = settings.session_id or ("Session-" + uuid.uuid4().hex)
             base = base_time or datetime.now().astimezone()
             started = time.perf_counter()
             source_index = 0
@@ -54,6 +58,12 @@ class VideoAnalyzer:
                     break
                 ok, frame = reader.read()
                 if not ok:
+                    if stop_event is not None and stop_event.is_set():
+                        break
+                    if reader.is_stream:
+                        raise StreamInterrupted("网络视频流读取中断")
+                    if source_index == 0 or source_index < info.frame_count:
+                        raise OSError("录像读取提前结束，请检查视频文件")
                     break
                 offset_ms = reader.position_ms
                 if offset_ms < settings.start_ms:
@@ -65,7 +75,7 @@ class VideoAnalyzer:
                     source_index += 1
                     continue
 
-                people = self.tracker.update(frame, settings.confidence)
+                people = tracker.update(frame, settings.confidence)
                 elapsed = max(time.perf_counter() - started, 1e-6)
                 processing_fps = (analyzed + 1) / elapsed
                 video_time = base + timedelta(milliseconds=offset_ms)
@@ -103,4 +113,3 @@ class VideoAnalyzer:
             "identityStatus": identity.identity_status,
             "faceSimilarity": identity.face_similarity,
         }
-

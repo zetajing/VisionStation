@@ -168,6 +168,8 @@ class PersonDetector:
         if trackers:
             for tracker in trackers:
                 tracker.reset()
+            # persist=True 会复用已有槽位。清空后下一会话按本次 YAML 创建追踪器，保留模型权重。
+            predictor.trackers = []
 
     @staticmethod
     def _to_detections(results: Any) -> list[Detection]:

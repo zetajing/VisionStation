@@ -1,9 +1,14 @@
-"""OpenCV 视频读取：本地 MP4/AVI/MKV 与 RTSP。RTSP 断线由分析主循环负责重连。"""
+"""OpenCV 视频读取：本地 MP4/AVI/MKV 与 RTSP。RTSP 断线由桌面端创建新会话重连。"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 import cv2
+
+
+class StreamInterrupted(RuntimeError):
+    """网络源中断，允许桌面端重新建立会话。"""
 
 
 class VideoOpenError(RuntimeError):
@@ -30,19 +35,23 @@ class VideoReader:
     def open(self) -> None:
         self.close()
         if self.is_stream:
-            # 部分 OpenCV 构建不支持超时参数，失败时回退到普通打开方式。
+            # FFmpeg 要求整数参数，禁止退回无超时的网络读取。
             try:
                 params = [
-                    cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, float(self.connect_timeout_ms),
-                    cv2.CAP_PROP_READ_TIMEOUT_MSEC, float(self.connect_timeout_ms),
+                    cv2.CAP_PROP_OPEN_TIMEOUT_MSEC,
+                    self.connect_timeout_ms,
+                    cv2.CAP_PROP_READ_TIMEOUT_MSEC,
+                    self.connect_timeout_ms,
                 ]
                 capture = cv2.VideoCapture(self.source, cv2.CAP_FFMPEG, params)
-            except (TypeError, cv2.error):
-                capture = cv2.VideoCapture(self.source)
+            except (TypeError, cv2.error) as error:
+                raise VideoOpenError("无法使用带超时的 FFmpeg 视频源") from error
         else:
             capture = cv2.VideoCapture(self.source)
         if not capture.isOpened():
             capture.release()
+            if self.is_stream:
+                raise StreamInterrupted("网络视频源连接失败")
             raise VideoOpenError(f"无法打开视频源：{self.source}")
         self._capture = capture
 
@@ -74,4 +83,3 @@ class VideoReader:
         if self._capture is not None:
             self._capture.release()
             self._capture = None
-

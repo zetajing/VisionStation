@@ -18,8 +18,12 @@ public sealed class VisionTaskRequest
     public long? EndMs { get; set; }
     public double Confidence { get; set; } = 0.35;
     public double AnalysisFps { get; set; } = 15;
+    public int VideoConnectTimeoutMs { get; set; } = 5000;
     public string TrackerConfig { get; set; } = "botsort.yaml";
 }
+
+/// <summary>仅网络视频源中断时允许自动重新分析。</summary>
+public sealed class StreamInterruptedException(string message) : IOException(message);
 
 /// <summary>与 PersonTrack.AI 的 HTTP / WebSocket 通信。只传检测与追踪结果，不做计数。</summary>
 public sealed class VisionClient : IDisposable
@@ -31,6 +35,11 @@ public sealed class VisionClient : IDisposable
         // Python 按名称发送身份状态，未启用人脸识别时也会返回 "Disabled"。
         Converters = { new JsonStringEnumConverter<IdentityStatus>() }
     };
+
+    private const int CONNECT_TIMEOUT_SECONDS = 15;
+    // 模型最多预热 180 秒，另给网络源打开、读帧和首次推理留出时间。
+    internal TimeSpan FirstFrameTimeout { get; set; } = TimeSpan.FromSeconds(330);
+    internal TimeSpan FrameTimeout { get; set; } = TimeSpan.FromSeconds(75);
 
     private readonly HttpClient http;
     private readonly Uri base_uri;
@@ -52,7 +61,7 @@ public sealed class VisionClient : IDisposable
             return response.IsSuccessStatusCode;
         }
         catch (HttpRequestException) { return false; }
-        catch (TaskCanceledException) { return false; }
+        catch (TaskCanceledException) when (!cancellation_token.IsCancellationRequested) { return false; }
     }
 
     public async Task<string> StartTaskAsync(VisionTaskRequest request, CancellationToken cancellation_token)
@@ -82,24 +91,44 @@ public sealed class VisionClient : IDisposable
             Path = base_uri.AbsolutePath.TrimEnd('/') + "/ws/tasks/" + task_id
         };
         using ClientWebSocket socket = new();
-        await socket.ConnectAsync(builder.Uri, cancellation_token);
+        using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation_token))
+        {
+            timeout.CancelAfter(TimeSpan.FromSeconds(CONNECT_TIMEOUT_SECONDS));
+            try { await socket.ConnectAsync(builder.Uri, timeout.Token); }
+            catch (OperationCanceledException) when (!cancellation_token.IsCancellationRequested)
+            {
+                throw new TimeoutException("连接 AI WebSocket 超时。");
+            }
+        }
+        await foreach (PersonFrame frame in ReadFramesAsync(socket, cancellation_token))
+            yield return frame;
+    }
+
+    internal async IAsyncEnumerable<PersonFrame> ReadFramesAsync(WebSocket socket,
+        [EnumeratorCancellation] CancellationToken cancellation_token)
+    {
         byte[] buffer = new byte[64 * 1024];
         using MemoryStream message = new();
         long received_frames = 0;
-        while (!cancellation_token.IsCancellationRequested)
+        while (true)
         {
-            WebSocketReceiveResult result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellation_token);
-            if (result.MessageType == WebSocketMessageType.Close)
+            // 同一条消息的分片共用截止时间，写库和界面处理不占用下一帧的时间。
+            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation_token);
+            timeout.CancelAfter(received_frames == 0 ? FirstFrameTimeout : FrameTimeout);
+            try
             {
-                cancellation_token.ThrowIfCancellationRequested();
-                throw new InvalidDataException("AI 连接提前关闭，未收到任务完成确认，分析记录可能不完整。");
+                await ReadMessageAsync(socket, message, buffer, timeout.Token);
             }
-            message.Write(buffer, 0, result.Count);
-            if (!result.EndOfMessage) continue;
-
+            catch (OperationCanceledException) when (!cancellation_token.IsCancellationRequested)
+            {
+                throw new TimeoutException(received_frames == 0 ? "等待 AI 首帧超时。" : "等待 AI 下一帧超时。");
+            }
+            cancellation_token.ThrowIfCancellationRequested();
+            timeout.CancelAfter(Timeout.Infinite);
             string text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
             message.SetLength(0);
             string message_type = ReadStringProperty(text, "type");
+
             if (message_type == "frame")
             {
                 PersonFrame frame = JsonSerializer.Deserialize<PersonFrame>(text, JSON_OPTIONS)
@@ -109,6 +138,8 @@ public sealed class VisionClient : IDisposable
             }
             else if (message_type == "error")
             {
+                if (ReadStringProperty(text, "code") == "stream_interrupted")
+                    throw new StreamInterruptedException(ReadStringProperty(text, "message"));
                 throw new InvalidOperationException("AI 分析失败：" + ReadStringProperty(text, "message"));
             }
             else if (message_type == "finished")
@@ -124,6 +155,23 @@ public sealed class VisionClient : IDisposable
                     throw new InvalidDataException($"分析帧数不一致，AI 处理 {expected_frames} 帧，收到 {received_frames} 帧。");
                 yield break;
             }
+            else throw new InvalidDataException("未知 AI 消息类型：" + message_type);
+        }
+    }
+
+    private static async Task ReadMessageAsync(WebSocket socket, MemoryStream message, byte[] buffer,
+        CancellationToken cancellation_token)
+    {
+        while (true)
+        {
+            WebSocketReceiveResult result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellation_token);
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                cancellation_token.ThrowIfCancellationRequested();
+                throw new InvalidDataException("AI 连接提前关闭，未收到任务完成确认，分析记录可能不完整。");
+            }
+            message.Write(buffer, 0, result.Count);
+            if (result.EndOfMessage) return;
         }
     }
 

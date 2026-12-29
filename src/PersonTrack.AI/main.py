@@ -9,6 +9,7 @@ HTTP API:
 
 运行：python main.py --host 127.0.0.1 --port 8765 --model models/yolo11s.pt
 """
+
 from __future__ import annotations
 
 import argparse
@@ -20,12 +21,11 @@ import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel
-
+from pydantic import BaseModel, Field
 from video_analyzer import AnalyzerSettings, VideoAnalyzer
+from video_reader import StreamInterrupted
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 LOGGER = logging.getLogger("persontrack.ai")
@@ -41,7 +41,12 @@ async def lifespan(app: FastAPI):
     # 每个服务进程只提交一次加载任务，HTTP 线程在编译模型期间仍能响应健康检查。
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="model-loader") as executor:
         manager.model_future = executor.submit(manager.load_model)
-        yield
+        try:
+            yield
+        finally:
+            if manager.active is not None:
+                manager.active.stop_event.set()
+                await manager.active.worker
 
 
 app = FastAPI(title="PersonTrack AI Service", version="0.1.0", lifespan=lifespan)
@@ -52,69 +57,97 @@ class TaskRequest(BaseModel):
     sessionId: str = ""
     source: str
     startMs: int = 0
-    endMs: Optional[int] = None
+    endMs: int | None = None
     confidence: float = 0.35
     analysisFps: float = 15.0
     trackerConfig: str = "botsort.yaml"
+    videoConnectTimeoutMs: int = Field(default=5000, ge=500, le=60000)
+
+
+SUBSCRIBE_TIMEOUT_SECONDS = 15
+QUEUE_TIMEOUT_SECONDS = 5
+MAX_PENDING_FRAMES = 64
+HISTORY_SECONDS = 600
+MAX_HISTORY = 100
 
 
 class AnalysisTask:
-    def __init__(self, task_id: str, request: TaskRequest, loop: asyncio.AbstractEventLoop, manager: "TaskManager"):
+    def __init__(self, task_id: str, request: TaskRequest, loop: asyncio.AbstractEventLoop, manager: TaskManager):
         self.task_id = task_id
         self.request = request
         self.loop = loop
         self.manager = manager
-        self.queue: asyncio.Queue = asyncio.Queue(maxsize=64)
+        # 帧数由信号量限制，额外保留 error 和 finished 的位置。
+        self.queue = asyncio.Queue(maxsize=MAX_PENDING_FRAMES + 2)
+        self.slots = threading.BoundedSemaphore(MAX_PENDING_FRAMES)
         self.stop_event = threading.Event()
+        self.subscribed = False
         self.status = "pending"
         self.error = ""
         self.frames = 0
-        self.thread = threading.Thread(target=self._run, name="persontrack-" + task_id, daemon=True)
+        self.worker: asyncio.Task | None = None
 
-    def start(self) -> None:
-        self.thread.start()
-
-    def _emit(self, message: dict) -> None:
-        future = asyncio.run_coroutine_threadsafe(self.queue.put(message), self.loop)
+    async def run(self) -> None:
         try:
-            future.result(timeout=5)
-        except Exception:
-            LOGGER.exception("推送帧消息超时或失败，任务 %s", self.task_id)
-            future.cancel()
-
-    def _run(self) -> None:
-        self.status = "running"
-        try:
-            settings = AnalyzerSettings(
-                camera_id=self.request.cameraId, session_id=self.request.sessionId,
-                confidence=self.request.confidence, analysis_fps=self.request.analysisFps,
-                start_ms=self.request.startMs, end_ms=self.request.endMs,
-                tracker_config=self.request.trackerConfig,
-            )
-            detector = self.manager.get_detector(self.stop_event)
-            if detector is None:
+            deadline = self.loop.time() + SUBSCRIBE_TIMEOUT_SECONDS
+            while not self.subscribed and not self.stop_event.is_set():
+                if self.loop.time() >= deadline:
+                    raise TimeoutError("等待 WebSocket 订阅超时")
+                await asyncio.sleep(0.1)
+            if not self.stop_event.is_set():
+                self.status = "running"
+                await asyncio.to_thread(self._analyze)
+            self.status = "stopped" if self.stop_event.is_set() else "completed"
+        except Exception as error:
+            if self.stop_event.is_set():
                 self.status = "stopped"
                 return
+            LOGGER.exception("分析任务失败：%s", self.task_id)
+            self.status = "failed"
+            self.error = str(error)
+            code = "stream_interrupted" if isinstance(error, StreamInterrupted) else "analysis_failed"
+            self.queue.put_nowait({"type": "error", "taskId": self.task_id, "message": self.error, "code": code})
+        finally:
+            self.queue.put_nowait(
+                {"type": "finished", "taskId": self.task_id, "status": self.status, "frames": self.frames}
+            )
+            self.manager.finish(self)
+
+    def _analyze(self) -> None:
+        detector = self.manager.get_detector(self.stop_event)
+        if detector is None:
+            return
+        try:
+            detector.reset_tracking()
+            settings = AnalyzerSettings(
+                camera_id=self.request.cameraId,
+                session_id=self.request.sessionId,
+                confidence=self.request.confidence,
+                analysis_fps=self.request.analysisFps,
+                start_ms=self.request.startMs,
+                end_ms=self.request.endMs,
+                tracker_config=self.request.trackerConfig,
+                connect_timeout_ms=self.request.videoConnectTimeoutMs,
+            )
             analyzer = VideoAnalyzer(detector)
             for message in analyzer.analyze(self.request.source, settings, self.stop_event):
                 if self.stop_event.is_set():
                     break
+                if not self.slots.acquire(timeout=QUEUE_TIMEOUT_SECONDS):
+                    if self.stop_event.is_set():
+                        break
+                    raise TimeoutError("结果队列已满，客户端未及时接收，分析不完整")
+                self.loop.call_soon_threadsafe(self.queue.put_nowait, message)
                 self.frames += 1
-                self._emit(message)
-            self.status = "stopped" if self.stop_event.is_set() else "completed"
-        except Exception as error:
-            LOGGER.exception("分析任务失败：%s", self.task_id)
-            self.status = "failed"
-            self.error = str(error)
-            self._emit({"type": "error", "taskId": self.task_id, "message": str(error)})
         finally:
-            self._emit({"type": "finished", "taskId": self.task_id, "status": self.status, "frames": self.frames})
+            detector.reset_tracking()
 
 
 class TaskManager:
     def __init__(self) -> None:
         self.model_path = str(DEFAULT_MODEL_PATH)
         self.device = "auto"
+        self.active: AnalysisTask | None = None
         self._tasks: dict[str, AnalysisTask] = {}
         self.model_future: Future | None = None
 
@@ -124,7 +157,6 @@ class TaskManager:
                 raise FileNotFoundError(f"未找到模型：{self.model_path}")
             import numpy as np
             import torchvision  # noqa: F401 - 提前加载密集检测框的 NMS 依赖
-
             from person_detector import PersonDetector
 
             detector = PersonDetector(self.model_path, device=self.device)
@@ -151,11 +183,22 @@ class TaskManager:
         return None if stop_event.is_set() else future.result()
 
     def create(self, request: TaskRequest, loop: asyncio.AbstractEventLoop) -> AnalysisTask:
+        # 创建和释放均在同一事件循环中执行，停止请求不能提前释放模型。
+        if self.active is not None:
+            raise HTTPException(status_code=409, detail="AI 正在分析其他任务，请稍后重试")
         task = AnalysisTask(uuid.uuid4().hex, request, loop, self)
         self._tasks[task.task_id] = task
+        self.active = task
+        task.worker = loop.create_task(task.run())
         return task
 
-    def get(self, task_id: str) -> Optional[AnalysisTask]:
+    def finish(self, task: AnalysisTask) -> None:
+        self.active = None
+        while len(self._tasks) > MAX_HISTORY:
+            del self._tasks[next(iter(self._tasks))]
+        task.loop.call_later(HISTORY_SECONDS, self._tasks.pop, task.task_id, None)
+
+    def get(self, task_id: str) -> AnalysisTask | None:
         return self._tasks.get(task_id)
 
     def describe(self, task: AnalysisTask) -> dict:
@@ -195,12 +238,11 @@ def health() -> dict:
 @app.post("/api/tasks")
 async def create_task(request: TaskRequest) -> dict:
     task = manager.create(request, asyncio.get_running_loop())
-    task.start()
     return {"taskId": task.task_id, "status": task.status}
 
 
 @app.get("/api/tasks/{task_id}")
-def get_task(task_id: str) -> dict:
+async def get_task(task_id: str) -> dict:
     task = manager.get(task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
@@ -208,10 +250,12 @@ def get_task(task_id: str) -> dict:
 
 
 @app.post("/api/tasks/{task_id}/stop")
-def stop_task(task_id: str) -> dict:
+async def stop_task(task_id: str) -> dict:
     task = manager.get(task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
+    if task.worker.done():
+        return {"taskId": task.task_id, "status": task.status}
     task.stop_event.set()
     return {"taskId": task.task_id, "status": "stopping"}
 
@@ -222,17 +266,39 @@ async def task_stream(websocket: WebSocket, task_id: str) -> None:
     if task is None:
         await websocket.close(code=4404)
         return
-    await websocket.accept()
+    if task.subscribed or task.worker.done():
+        await websocket.close(code=4409)
+        return
+    task.subscribed = True
     try:
-        while True:
-            message = await task.queue.get()
-            await websocket.send_json(message)
-            if message.get("type") == "finished":
-                break
-    except WebSocketDisconnect:
-        # 每个任务只有一个结果接收端。断开后停止读帧，避免无人消费时继续推理并阻塞队列。
+        await websocket.accept()
+        sender = asyncio.create_task(send_results(websocket, task))
+        listener = asyncio.create_task(websocket.receive())
+        try:
+            finished, _ = await asyncio.wait([sender, listener], return_when=asyncio.FIRST_COMPLETED)
+            for operation in finished:
+                operation.result()
+        finally:
+            sender.cancel()
+            listener.cancel()
+            await asyncio.gather(sender, listener, return_exceptions=True)
+    except (WebSocketDisconnect, OSError, TimeoutError):
+        LOGGER.warning("WebSocket 已断开或发送超时：%s", task_id)
+    finally:
         task.stop_event.set()
-        LOGGER.info("WebSocket 客户端断开：%s", task_id)
+        await task.worker
+        while not task.queue.empty():
+            task.queue.get_nowait()
+
+
+async def send_results(websocket: WebSocket, task: AnalysisTask) -> None:
+    while True:
+        message = await task.queue.get()
+        await asyncio.wait_for(websocket.send_json(message), timeout=QUEUE_TIMEOUT_SECONDS)
+        if message["type"] == "frame":
+            task.slots.release()
+        if message["type"] == "finished":
+            break
 
 
 def main() -> None:
@@ -252,4 +318,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

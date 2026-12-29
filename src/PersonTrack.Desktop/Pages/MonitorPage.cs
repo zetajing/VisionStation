@@ -34,8 +34,6 @@ public partial class MonitorPage : UserControl, IActivatablePage
     private string currentCameraId = "";
     private string currentSessionId = "";
     private CancellationTokenSource? analysisCancellation;
-    private VisionClient? activeClient;
-    private string? activeTaskId;
     private bool isAnalyzing;
     private bool isDemoRunning;
     private int enterCount;
@@ -64,7 +62,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
         stopButton.Click += (_, _) => { PausePlayback(); ShowFrameAt(0); };
         speedCombo.SelectedIndexChanged += (_, _) => UpdatePlaybackSpeed();
         analyzeButton.Click += async (_, _) => await StartAnalysisAsync();
-        stopAnalyzeButton.Click += async (_, _) => await StopAnalysisAsync();
+        stopAnalyzeButton.Click += (_, _) => analysisCancellation?.Cancel();
         snapshotButton.Click += SnapshotButton_Click;
         demoButton.Click += async (_, _) => await RunDemoAsync();
         progressBar.Scroll += ProgressBar_Scroll;
@@ -145,6 +143,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
 
     private bool LoadVideo(string path)
     {
+        if (isAnalyzing) return false;
         PausePlayback();
         try
         {
@@ -309,7 +308,18 @@ public partial class MonitorPage : UserControl, IActivatablePage
         if (services is null || isAnalyzing || isDemoRunning) return;
         string source = sourceBox.Text.Trim();
         if (source.Length == 0) { ShowMessage("请先选择本地视频或填写 RTSP 地址。"); return; }
-        if (capture is null || !string.Equals(loadedSource, source, StringComparison.OrdinalIgnoreCase))
+        if (source.StartsWith("rtsp://", StringComparison.OrdinalIgnoreCase))
+        {
+            PausePlayback();
+            capture?.Dispose();
+            capture = null;
+            loadedSource = source;
+            totalFrames = 0;
+            canvas.Frame = null;
+            currentBitmap?.Dispose();
+            currentBitmap = null;
+        }
+        else if (capture is null || !string.Equals(loadedSource, source, StringComparison.OrdinalIgnoreCase))
         {
             if (!LoadVideo(source)) return;
         }
@@ -330,19 +340,60 @@ public partial class MonitorPage : UserControl, IActivatablePage
         eventReplays.Clear();
         canvas.Tracks = Array.Empty<TrackOverlay>();
         currentCameraId = GetCameraId();
+        const int MAX_RETRIES = 3;
+        try
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    await AnalyzeSessionAsync(source, attempt < MAX_RETRIES, cancellation_token);
+                    break;
+                }
+                catch (StreamInterruptedException error) when (attempt < MAX_RETRIES)
+                {
+                    analysisProgressLabel.Text = $"视频流中断，正在重连（{attempt + 1}/{MAX_RETRIES}）";
+                    services.ReportStatus(error.Message + "，" + analysisProgressLabel.Text);
+                    int delay_ms = Math.Clamp(services.Settings.Tracking.ReconnectInitialDelayMs, 500, 60000);
+                    await Task.Delay(delay_ms, cancellation_token);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellation_token.IsCancellationRequested)
+        {
+            analysisProgressLabel.Text = "分析已停止";
+        }
+        finally
+        {
+            isAnalyzing = false;
+            analysisCancellation.Dispose();
+            analysisCancellation = null;
+        }
+    }
+
+    private async Task AnalyzeSessionAsync(string source, bool can_retry, CancellationToken cancellation_token)
+    {
+        if (services is null) return;
+        // 断流前的记录独立保留，新的计数引擎不能继承上一次的轨迹。
         currentSessionId = "S-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4];
         engine = services.CreateEngine(currentCameraId);
         canvas.Shapes = CanvasShape.CreateFromConfiguration(engine.Areas.Where(area => area.IsEnabled), engine.Doors);
         UpdateStats();
 
-        string source_type = source.StartsWith("rtsp", StringComparison.OrdinalIgnoreCase) ? "Rtsp" : "LocalFile";
+        string source_type = source.StartsWith("rtsp://", StringComparison.OrdinalIgnoreCase) ? "Rtsp" : "LocalFile";
         VideoSessionInfo session = new()
         {
-            SessionId = currentSessionId, CameraId = currentCameraId, SourceType = source_type, SourcePath = source,
-            StartedAt = DateTimeOffset.Now, Status = "Running"
+            SessionId = currentSessionId,
+            CameraId = currentCameraId,
+            SourceType = source_type,
+            SourcePath = source,
+            StartedAt = DateTimeOffset.Now,
+            Status = "Running"
         };
-        VisionClient client = new(services.Settings.AiServiceUrl);
-        activeClient = client;
+        using VisionClient client = new(services.Settings.AiServiceUrl);
+        string? task_id = null;
+        using CancellationTokenSource preview_stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation_token);
+        Task? preview = null;
         bool has_session_record = false;
         try
         {
@@ -377,29 +428,41 @@ public partial class MonitorPage : UserControl, IActivatablePage
             has_session_record = true;
             VisionTaskRequest request = new()
             {
-                CameraId = currentCameraId, SessionId = currentSessionId, Source = source,
+                CameraId = currentCameraId,
+                SessionId = currentSessionId,
+                Source = source,
                 Confidence = services.Settings.Tracking.DetectionConfidence,
+                VideoConnectTimeoutMs = Math.Clamp(services.Settings.Tracking.VideoConnectTimeoutMs, 500, 60000),
                 AnalysisFps = services.Settings.Tracking.AnalysisFps
             };
-            activeTaskId = await client.StartTaskAsync(request, cancellation_token);
+            task_id = await client.StartTaskAsync(request, cancellation_token);
             aiStatusLabel.Text = "AI 服务：等待首帧结果";
             services.ReportStatus("分析中：" + currentSessionId);
-            await foreach (PersonFrame frame in client.StreamFramesAsync(activeTaskId, cancellation_token))
+            await foreach (PersonFrame frame in client.StreamFramesAsync(task_id, cancellation_token))
             {
+                if (source_type == "Rtsp" && preview is null && !cancellation_token.IsCancellationRequested)
+                    preview = PreviewStreamAsync(source, request.VideoConnectTimeoutMs, preview_stop.Token);
                 await ProcessAnalysisFrameAsync(frame, cancellation_token);
                 // 只统计已完成处理和写库的分析帧，抽帧后不能直接使用原始视频帧号。
                 session.FrameCount++;
             }
+            cancellation_token.ThrowIfCancellationRequested();
             analysisProgressBar.Value = 100;
             analysisProgressLabel.Text = "分析完成 · 已处理 " + processedFrameCount + " 帧 · 用时 "
                 + FormatTime((long)(DateTime.Now - analysisStartedAt).TotalMilliseconds);
-            session.Status = cancellation_token.IsCancellationRequested ? "Stopped" : "Completed";
+            session.Status = "Completed";
             string summary = engine.Doors.Count == 0
                 ? "未配置计数线，未统计进出"
                 : "进入 " + enterCount + "，离开 " + exitCount;
             services.ReportStatus("分析结束：" + currentSessionId + "，" + summary);
         }
-        catch (OperationCanceledException)
+        catch (StreamInterruptedException error) when (can_retry && source_type == "Rtsp")
+        {
+            session.Status = "Failed";
+            session.LastError = error.Message;
+            throw;
+        }
+        catch (OperationCanceledException error) when (cancellation_token.IsCancellationRequested || error is not TaskCanceledException)
         {
             session.Status = "Stopped";
             analysisProgressLabel.Text = "分析已停止 · 已处理 " + processedFrameCount + " 帧";
@@ -424,20 +487,71 @@ public partial class MonitorPage : UserControl, IActivatablePage
         }
         finally
         {
+            preview_stop.Cancel();
+            if (task_id != null && session.Status != "Completed")
+            {
+                // 包括连接失败、接收超时、用户取消和本地写库失败。
+                try
+                {
+                    using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(2));
+                    await client.StopTaskAsync(task_id, timeout.Token);
+                }
+                catch (Exception error) { services.ReportStatus("停止 AI 任务失败：" + error.Message); }
+            }
+            if (preview != null) await preview;
+            if (source_type == "Rtsp" && !IsDisposed)
+            {
+                currentPersonCount = 0;
+                lastProcessingFps = 0;
+                canvas.Tracks = Array.Empty<TrackOverlay>();
+                UpdateStats();
+            }
             if (has_session_record)
             {
                 session.EndedAt = DateTimeOffset.Now;
                 try { await services.Database.UpsertSessionAsync(session); }
                 catch (Exception log_exception) { services.ReportStatus("保存会话状态失败：" + log_exception.Message); }
             }
-            isAnalyzing = false;
-            activeTaskId = null;
-            activeClient = null;
-            client.Dispose();
-            analysisCancellation?.Dispose();
-            analysisCancellation = null;
             if (session.Status != "Completed" || session.FrameCount == 0)
                 aiStatusLabel.Text = services.AiStatus;
+        }
+    }
+
+    /// <summary>预览连接仅属于本次会话，网络读帧不能阻塞界面或 AI 结果接收。</summary>
+    private async Task PreviewStreamAsync(string source, int timeout_ms, CancellationToken cancellation_token)
+    {
+        // OpenCV 的 CAP_PROP_OPEN_TIMEOUT_MSEC 和 CAP_PROP_READ_TIMEOUT_MSEC。
+        const int OPEN_TIMEOUT_MS = 53;
+        const int READ_TIMEOUT_MS = 54;
+        int[] options = [OPEN_TIMEOUT_MS, timeout_ms, READ_TIMEOUT_MS, timeout_ms];
+        try
+        {
+            using VideoCapture stream = await Task.Run(() => new VideoCapture(source, VideoCaptureAPIs.FFMPEG, options));
+            using Mat image = new();
+            while (!cancellation_token.IsCancellationRequested && stream.IsOpened())
+            {
+                if (!await Task.Run(() => stream.Read(image)) || image.Empty()) break;
+                if (cancellation_token.IsCancellationRequested || IsDisposed) return;
+                if (sourceWidth != image.Width || sourceHeight != image.Height || currentBitmap is null)
+                {
+                    sourceWidth = image.Width;
+                    sourceHeight = image.Height;
+                    infoLabel.Text = $"{sourceWidth}×{sourceHeight}  |  RTSP";
+                }
+                SetCanvasFrame(image);
+            }
+            if (!cancellation_token.IsCancellationRequested)
+                services?.ReportStatus("RTSP 预览中断，计数状态以 AI 分析结果为准。");
+        }
+        catch (Exception error)
+        {
+            services?.ReportStatus("RTSP 预览失败：" + error.GetType().Name);
+        }
+        finally
+        {
+            canvas.Frame = null;
+            currentBitmap?.Dispose();
+            currentBitmap = null;
         }
     }
 
@@ -493,23 +607,6 @@ public partial class MonitorPage : UserControl, IActivatablePage
         analysisProgressLabel.Text = "分析进度 " + (percent * 100).ToString("0.0") + "% · 已处理 "
             + processedFrameCount + " 帧 · 用时 " + FormatTime((long)elapsed.TotalMilliseconds)
             + " · 剩余 " + remaining;
-    }
-
-    private async Task StopAnalysisAsync()
-    {
-        analysisCancellation?.Cancel();
-        if (activeClient != null && activeTaskId != null)
-        {
-            try
-            {
-                using CancellationTokenSource timeout = new(2000);
-                await activeClient.StopTaskAsync(activeTaskId, timeout.Token);
-            }
-            catch (Exception exception)
-            {
-                services?.ReportStatus("停止 AI 任务时出错：" + exception.Message);
-            }
-        }
     }
 
     private void AddEventRow(DateTimeOffset time, string person, string camera, string area, string action,
@@ -705,8 +802,7 @@ public partial class MonitorPage : UserControl, IActivatablePage
 
     public void StopAll()
     {
-        try { analysisCancellation?.Cancel(); }
-        catch (ObjectDisposedException) { }
+        analysisCancellation?.Cancel();
         playTimer.Stop();
         isPlaying = false;
         capture?.Dispose();

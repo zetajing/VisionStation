@@ -43,6 +43,7 @@ python main.py --host 127.0.0.1 --port 8765 --model models/yolo11s.pt
 | startMs / endMs | 指定分析时间段（视频毫秒），endMs 为空表示到结尾 |
 | confidence | 人员检测置信度阈值 |
 | analysisFps | 目标分析帧率，Python 按 `round(sourceFps / analysisFps)` 抽帧 |
+| videoConnectTimeoutMs | 网络视频打开和读帧超时，500～60000 ms，默认 5000 ms |
 | trackerConfig | ultralytics 追踪器配置，默认 `botsort.yaml` |
 
 响应：`{"taskId":"<32位十六进制>","status":"pending"}`。
@@ -110,8 +111,13 @@ python main.py --host 127.0.0.1 --port 8765 --model models/yolo11s.pt
 - `videoOffsetMs` 回退（重新定位/重复分析）由 C# 引擎按时间顺序处理；重复的事件编号由 SQLite 主键去重。
 - 任务失败时 `error` 消息带 `message`，随后发送 `finished`；C# 捕获并提示，不会把失败当作正常完成。
 - 停止任务：C# 取消 WebSocket 读取并调用 `POST /api/tasks/{id}/stop`。
-- RTSP 断线：`VideoReader` 对 RTSP 设置 OpenCV 的 OPEN/READ 超时；当前版本的 C# 自动重连循环尚未完整实现，
-  需要重新“开始分析”或手动重连。
+- 一个服务进程只允许一个分析任务，忙时返回 HTTP 409。预热模型复用，每次任务前后重置追踪器。
+- 创建后 15 秒内必须建立唯一的 WebSocket 订阅。断开连接会停止分析。终态可查询 10 分钟，最多保留 100 条。
+- 最多积压 64 帧。队列满 5 秒即失败，另留错误与结束消息空间。发送阻塞 5 秒会关闭连接。
+- 桌面端连接、首帧、后续完整消息的超时分别为 15、330、75 秒。用户取消或出错时另发停止请求，限时 2 秒。
+- RTSP 打开失败或中断返回 `error.code=stream_interrupted`。桌面端按配置的重连间隔最多重试 3 次，
+  每次用新任务、会话编号与计数引擎。中断的会话按 Failed 保存，断线期间的数据无法补回。
+- 本地视频没有可读帧，或未达到容器声明的总帧数就结束时，按读取异常处理。总帧数未知时无法可靠区分后段损坏和正常结束。
 
 ## 检测与追踪实现（Python）
 
