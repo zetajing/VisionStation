@@ -98,6 +98,17 @@ public sealed class VisionClientTests : IDisposable
         throw new InvalidOperationException("丢帧不能标记为完成。");
     }
 
+    [TestCase]
+    public async Task CheckAbruptDisconnectAsync()
+    {
+        // 服务端没有发送关闭帧直接断开 TCP 时，应转换成明确的中文错误并保留原始异常。
+        _server.Abort();
+        try { await CountFramesAsync(); }
+        catch (InvalidDataException error) when (error.Message.Contains("连接意外中断")
+            && error.InnerException is WebSocketException) { return; }
+        throw new InvalidOperationException("未识别异常断开。");
+    }
+
     public void Dispose()
     {
         _socket.Dispose();

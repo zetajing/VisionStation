@@ -65,7 +65,11 @@ class TaskRequest(BaseModel):
 
 
 SUBSCRIBE_TIMEOUT_SECONDS = 15
-QUEUE_TIMEOUT_SECONDS = 5
+# 桌面端界面或写库偶尔卡顿时，服务端等待队列腾出位置和发送完成的时间。
+# 超时后任务失败并尽量把 error 与 finished 发出，再发送关闭帧，避免直接断开连接。
+QUEUE_TIMEOUT_SECONDS = 30
+SEND_TIMEOUT_SECONDS = 30
+CLOSE_TIMEOUT_SECONDS = 2
 MAX_PENDING_FRAMES = 64
 HISTORY_SECONDS = 600
 MAX_HISTORY = 100
@@ -133,7 +137,7 @@ class AnalysisTask:
             for message in analyzer.analyze(self.request.source, settings, self.stop_event):
                 if self.stop_event.is_set():
                     break
-                if not self.slots.acquire(timeout=QUEUE_TIMEOUT_SECONDS):
+                if not self._acquire_slot():
                     if self.stop_event.is_set():
                         break
                     raise TimeoutError("结果队列已满，客户端未及时接收，分析不完整")
@@ -141,6 +145,17 @@ class AnalysisTask:
                 self.frames += 1
         finally:
             detector.reset_tracking()
+
+    def _acquire_slot(self) -> bool:
+        # 队列满时客户端可能只是短暂卡顿；分小段等待，用户停止分析时能立即退出。
+        deadline = time.monotonic() + QUEUE_TIMEOUT_SECONDS
+        while not self.stop_event.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            if self.slots.acquire(timeout=min(0.2, remaining)):
+                return True
+        return False
 
 
 class TaskManager:
@@ -270,6 +285,7 @@ async def task_stream(websocket: WebSocket, task_id: str) -> None:
         await websocket.close(code=4409)
         return
     task.subscribed = True
+    close_code = 1000
     try:
         await websocket.accept()
         sender = asyncio.create_task(send_results(websocket, task))
@@ -282,10 +298,16 @@ async def task_stream(websocket: WebSocket, task_id: str) -> None:
             sender.cancel()
             listener.cancel()
             await asyncio.gather(sender, listener, return_exceptions=True)
-    except (WebSocketDisconnect, OSError, TimeoutError):
-        LOGGER.warning("WebSocket 已断开或发送超时：%s", task_id)
+    except (WebSocketDisconnect, OSError, TimeoutError, RuntimeError) as error:
+        close_code = 1011
+        LOGGER.warning("WebSocket 已断开或发送超时：%s（%s）", task_id, error)
     finally:
         task.stop_event.set()
+        # 显式发送关闭帧完成握手；直接返回时 uvicorn 会直接断开 TCP，桌面端会报“未完成关闭握手”。
+        try:
+            await asyncio.wait_for(websocket.close(code=close_code), timeout=CLOSE_TIMEOUT_SECONDS)
+        except (WebSocketDisconnect, OSError, TimeoutError, RuntimeError) as error:
+            LOGGER.info("WebSocket 关闭握手未完成：%s（%s）", task_id, error)
         await task.worker
         while not task.queue.empty():
             task.queue.get_nowait()
@@ -294,7 +316,7 @@ async def task_stream(websocket: WebSocket, task_id: str) -> None:
 async def send_results(websocket: WebSocket, task: AnalysisTask) -> None:
     while True:
         message = await task.queue.get()
-        await asyncio.wait_for(websocket.send_json(message), timeout=QUEUE_TIMEOUT_SECONDS)
+        await asyncio.wait_for(websocket.send_json(message), timeout=SEND_TIMEOUT_SECONDS)
         if message["type"] == "frame":
             task.slots.release()
         if message["type"] == "finished":

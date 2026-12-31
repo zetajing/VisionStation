@@ -108,3 +108,28 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([message["type"] for message in messages], ["frame", "frame", "finished"])
         self.assertEqual(messages[-1]["frames"], 2)
         self.assertTrue(task.queue.empty())
+        socket.close.assert_awaited_once_with(code=1000)
+
+    async def test_stop_interrupts_full_queue_wait(self):
+        self.reader.read.return_value = (True, 1)
+        with patch.object(main, "MAX_PENDING_FRAMES", 1), patch.object(main, "QUEUE_TIMEOUT_SECONDS", 30):
+            task = self.create()
+            await asyncio.sleep(0.2)
+            self.assertEqual(task.frames, 1)
+            task.stop_event.set()
+            await asyncio.wait_for(task.worker, 2)
+        self.assertEqual(task.status, "stopped")
+
+    async def test_send_timeout_closes_with_error_code(self):
+        self.reader.read.side_effect = [(True, 1), (False, None)]
+        socket = AsyncMock()
+        socket.receive.side_effect = asyncio.Event().wait
+
+        async def slow_send(message):
+            await asyncio.sleep(1)
+
+        socket.send_json.side_effect = slow_send
+        with patch.object(main, "SEND_TIMEOUT_SECONDS", 0.02), self.assertLogs("persontrack.ai", level="WARNING"):
+            task = self.create(False)
+            await asyncio.wait_for(main.task_stream(socket, task.task_id), 2)
+        socket.close.assert_awaited_once_with(code=1011)

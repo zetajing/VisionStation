@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Channels;
 using PersonTrack.Core.Models;
 
 namespace PersonTrack.Desktop.Vision;
@@ -37,6 +38,8 @@ public sealed class VisionClient : IDisposable
     };
 
     private const int CONNECT_TIMEOUT_SECONDS = 15;
+    // 界面或写库短暂卡顿时先缓存已收到的帧，避免停止读取 socket 导致服务端队列积压。
+    private const int FRAME_BUFFER_CAPACITY = 512;
     // 模型最多预热 180 秒，另给网络源打开、读帧和首次推理留出时间。
     internal TimeSpan FirstFrameTimeout { get; set; } = TimeSpan.FromSeconds(330);
     internal TimeSpan FrameTimeout { get; set; } = TimeSpan.FromSeconds(75);
@@ -100,8 +103,41 @@ public sealed class VisionClient : IDisposable
                 throw new TimeoutException("连接 AI WebSocket 超时。");
             }
         }
-        await foreach (PersonFrame frame in ReadFramesAsync(socket, cancellation_token))
-            yield return frame;
+        // 读 socket 与界面处理解耦：界面或写库卡顿时仍继续接收，服务端不会因发送阻塞而断开。
+        Channel<PersonFrame> frames = Channel.CreateBounded<PersonFrame>(new BoundedChannelOptions(FRAME_BUFFER_CAPACITY)
+        {
+            SingleReader = true,
+            SingleWriter = true,
+            FullMode = BoundedChannelFullMode.Wait
+        });
+        using CancellationTokenSource reader_stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation_token);
+        Task reader = Task.Run(() => ReadToChannelAsync(socket, frames.Writer, reader_stop.Token));
+        try
+        {
+            await foreach (PersonFrame frame in frames.Reader.ReadAllAsync(cancellation_token))
+                yield return frame;
+        }
+        finally
+        {
+            reader_stop.Cancel();
+            await reader;
+        }
+    }
+
+    private async Task ReadToChannelAsync(WebSocket socket, ChannelWriter<PersonFrame> writer,
+        CancellationToken cancellation_token)
+    {
+        try
+        {
+            await foreach (PersonFrame frame in ReadFramesAsync(socket, cancellation_token))
+                await writer.WriteAsync(frame, cancellation_token);
+            writer.TryComplete();
+        }
+        catch (Exception error)
+        {
+            // 通过通道把异常交还给枚举端，保持原有异常类型和处理位置。
+            writer.TryComplete(error);
+        }
     }
 
     internal async IAsyncEnumerable<PersonFrame> ReadFramesAsync(WebSocket socket,
@@ -122,6 +158,11 @@ public sealed class VisionClient : IDisposable
             catch (OperationCanceledException) when (!cancellation_token.IsCancellationRequested)
             {
                 throw new TimeoutException(received_frames == 0 ? "等待 AI 首帧超时。" : "等待 AI 下一帧超时。");
+            }
+            catch (WebSocketException exception)
+            {
+                cancellation_token.ThrowIfCancellationRequested();
+                throw new InvalidDataException("与 AI 服务的连接意外中断，未收到任务完成确认，分析记录可能不完整。", exception);
             }
             cancellation_token.ThrowIfCancellationRequested();
             timeout.CancelAfter(Timeout.Infinite);
@@ -184,4 +225,3 @@ public sealed class VisionClient : IDisposable
 
     public void Dispose() => http.Dispose();
 }
-
